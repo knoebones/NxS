@@ -61,6 +61,13 @@ class NxsGalleryActivity : ComponentActivity() {
 
 @Composable
 fun NxsGallery(onBack: () -> Unit) {
+    var openService by remember { mutableStateOf<SampleService?>(null) }
+    val service = openService
+    if (service != null) {
+        androidx.activity.compose.BackHandler { openService = null }
+        GalleryServicePage(service)
+        return
+    }
     Row(
         Modifier
             .fillMaxSize()
@@ -91,7 +98,7 @@ fun NxsGallery(onBack: () -> Unit) {
         ) {
             GalleryHero()
             GalleryContinueWatching()
-            GalleryServices()
+            GalleryServices(onOpen = { openService = it })
             GalleryServiceRow("Popular on Netflix", "updated today", "N", Color(0xFFE50914), 0)
             GalleryServiceRow("New on Hulu", null, "hulu", Color(0xFF1CE783), 3)
             GalleryServiceRow("Apple TV+ originals", null, "tv+", Color(0xFF2B2B2E), 6)
@@ -343,13 +350,13 @@ private val sampleServices = listOf(
 )
 
 @Composable
-private fun GalleryServices() {
+private fun GalleryServices(onOpen: (SampleService) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(NxsSpace.sm)) {
         NxsSectionHeader("Streaming services", note = "logos load from TMDB in the real app")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(NxsSpace.cardGap)) {
             itemsIndexed(sampleServices) { _, service ->
                 NxsCard(
-                    onClick = {},
+                    onClick = { onOpen(service) },
                     background = { Box(Modifier.fillMaxSize().background(service.color)) }
                 ) {
                     NxsText(
@@ -440,5 +447,78 @@ private fun GalleryTopTen() {
                 }
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------- a service's own page
+
+/**
+ * What opens when a streaming-service tile is selected: that service's catalog, laid out like
+ * its own app. In the real app every row is a TMDB query limited to titles streaming on that
+ * service in your country (TMDB / JustWatch data), sorted by popularity or date.
+ */
+@Composable
+private fun GalleryServicePage(service: SampleService) {
+    val rows = listOf(
+        "Popular on ${service.name}" to "most watched right now",
+        "${service.name} Originals" to "made by ${service.name}",
+        "Top shows" to null,
+        "Top movies" to null,
+        "New on ${service.name}" to "recently added",
+        "Crime" to null,
+        "Action & Adventure" to null,
+        "Drama" to null,
+        "Comedy" to null,
+        "Reality" to null,
+        "Documentaries" to null
+    )
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(NxsColors.Canvas)
+            .verticalScroll(rememberScrollState())
+            .padding(
+                start = NxsSpace.contentStart,
+                end = NxsSpace.contentEnd,
+                top = NxsSpace.contentTop,
+                bottom = NxsSpace.xxl
+            ),
+        verticalArrangement = Arrangement.spacedBy(NxsSpace.lg)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(120.dp)
+                .clip(NxsShapes.panel)
+                .background(Brush.horizontalGradient(listOf(service.color, NxsColors.Canvas)))
+                .padding(horizontal = NxsSpace.xl),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Column {
+                NxsText(
+                    service.mark,
+                    NxsType.screenTitle.copy(fontWeight = FontWeight.Black),
+                    color = service.text,
+                    maxLines = 1
+                )
+                NxsText("Everything on ${service.name}, sorted like its own app · Back: Home", NxsType.meta)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(NxsSpace.xs)) {
+            var filter by remember { mutableStateOf(0) }
+            NxsPill("All", selected = filter == 0, onClick = { filter = 0 })
+            NxsPill("Shows", selected = filter == 1, onClick = { filter = 1 })
+            NxsPill("Movies", selected = filter == 2, onClick = { filter = 2 })
+            NxsPill("Genres", selected = filter == 3, onClick = { filter = 3 })
+        }
+        rows.forEachIndexed { index, (title, note) ->
+            Column(verticalArrangement = Arrangement.spacedBy(NxsSpace.sm)) {
+                NxsSectionHeader(title, note = note)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(NxsSpace.sm)) {
+                    itemsIndexed(List(12) { it }) { _, i -> GalleryPoster(i + index * 3) }
+                }
+            }
+        }
+        NxsHintBar("Streaming availability: TMDB, powered by JustWatch")
     }
 }
