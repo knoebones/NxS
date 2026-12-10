@@ -97,6 +97,10 @@ class NxsCatalogRepository @Inject constructor(
     private val key: String get() = TmdbKey.value
     fun hasKey(): Boolean = key.isNotBlank()
 
+    /** Why the last TMDB request failed, in plain words (shown on Home when nothing loads). */
+    @Volatile var lastError: String? = null
+        private set
+
     private class Cached<out T>(val value: T, val at: Long)
     private val cache = ConcurrentHashMap<String, Cached<Any>>()
     private val servicesLock = Mutex()
@@ -117,8 +121,8 @@ class NxsCatalogRepository @Inject constructor(
     suspend fun services(): List<NxsService> = servicesLock.withLock {
         services?.let { return it }
         val known: List<TmdbWatchProvider> = runCatching {
-            val movie = tmdbApi.getWatchProviderList("movie", key, region).body()?.results.orEmpty()
-            val tv = tmdbApi.getWatchProviderList("tv", key, region).body()?.results.orEmpty()
+            val movie = kotlinx.coroutines.withTimeout(10_000) { tmdbApi.getWatchProviderList("movie", key, region) }.body()?.results.orEmpty()
+            val tv = kotlinx.coroutines.withTimeout(10_000) { tmdbApi.getWatchProviderList("tv", key, region) }.body()?.results.orEmpty()
             (movie + tv).distinctBy { it.providerId }
         }.getOrElse { emptyList() }
         // TMDB lists one service under several names ("Paramount Plus", "Paramount Plus
@@ -131,7 +135,9 @@ class NxsCatalogRepository @Inject constructor(
             specs.map { spec ->
                 async {
                     spec.key to spec.networkId?.let { id ->
-                        runCatching { tmdbApi.getNetworkDetails(id, key).body()?.logoPath }.getOrNull()
+                        runCatching {
+                            kotlinx.coroutines.withTimeout(10_000) { tmdbApi.getNetworkDetails(id, key) }.body()?.logoPath
+                        }.getOrNull()
                             // TMDB also serves .svg logos as .png at the same path.
                             ?.let { "$IMG/w500" + it.replace(".svg", ".png") }
                     }
@@ -284,9 +290,20 @@ class NxsCatalogRepository @Inject constructor(
 
     private suspend fun load(call: suspend () -> Response<TmdbDiscoverResponse>): List<TmdbDiscoverResult> {
         if (key.isBlank()) return emptyList()
-        return runCatching { call().body()?.results.orEmpty() }
-            .onFailure { Log.w(TAG, "TMDB request failed: ${it.message}") }
-            .getOrElse { emptyList() }
+        return runCatching {
+            val response = kotlinx.coroutines.withTimeout(15_000) { call() }
+            if (!response.isSuccessful) {
+                lastError = when (response.code()) {
+                    401 -> "TMDB didn't accept your key. Check it in Settings › TMDB."
+                    429 -> "TMDB is busy right now (too many requests). Try again in a minute."
+                    else -> "TMDB answered with error ${response.code()}."
+                }
+            }
+            response.body()?.results.orEmpty()
+        }.onFailure {
+            Log.w(TAG, "TMDB request failed: ${it.message}")
+            lastError = "Couldn't reach TMDB (${it.javaClass.simpleName}). Check the internet connection or VPN."
+        }.getOrElse { emptyList() }
     }
 
     private fun TmdbDiscoverResult.toTitle(movie: Boolean) = NxsTitle(

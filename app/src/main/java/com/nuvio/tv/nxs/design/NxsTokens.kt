@@ -17,8 +17,8 @@ import com.nuvio.tv.ui.theme.InterFamily
  * No NxS screen picks its own colour or size; it takes them from here.
  */
 object NxsColors {
-    /** Every screen's background. */
-    val Canvas = Color(0xFF07080B)
+    /** Every screen's background: true black, so it vanishes on OLED and matches every page. */
+    val Canvas = Color(0xFF000000)
     /** Settings groups, the guide's channel column, sports cards. */
     val Surface1 = Color(0xFF12141A)
     /** Guide programme cells, cards without artwork. */

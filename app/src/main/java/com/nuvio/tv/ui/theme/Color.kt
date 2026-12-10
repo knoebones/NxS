@@ -107,16 +107,19 @@ class NuvioColorScheme(
     private val pureBlack = NuvioPrimitives.black
     private val pureBlackSurfaces = amoledMode && amoledSurfacesMode
 
-    val Background = if (amoledMode) pureBlack else palette.background
-    val BackgroundElevated = if (pureBlackSurfaces) pureBlack else palette.backgroundElevated
-    val BackgroundCard = if (pureBlackSurfaces) pureBlack else palette.backgroundCard
-    val Surface = if (pureBlackSurfaces) pureBlack else palette.surface
-    val SurfaceVariant = if (pureBlackSurfaces) pureBlack else palette.surfaceVariant
-    val Panel = if (pureBlackSurfaces) pureBlack else palette.panel
+    // NxS: one look on every page, whatever colour theme is picked: a true-black background
+    // (it disappears on OLED) with the same neutral dark surfaces as the NxS design system, so
+    // pages not yet redesigned don't clash with the new ones.
+    val Background = pureBlack
+    val BackgroundElevated = if (pureBlackSurfaces) pureBlack else Color(0xFF12141A)
+    val BackgroundCard = if (pureBlackSurfaces) pureBlack else Color(0xFF1A1D26)
+    val Surface = if (pureBlackSurfaces) pureBlack else Color(0xFF1A1D26)
+    val SurfaceVariant = if (pureBlackSurfaces) pureBlack else Color(0xFF2A2C2F)
+    val Panel = if (pureBlackSurfaces) pureBlack else Color(0xFF12141A)
     val Overlay = palette.overlay
-    val Field = if (pureBlackSurfaces) pureBlack else palette.field
-    val Menu = if (pureBlackSurfaces) pureBlack else palette.menu
-    val Modal = if (pureBlackSurfaces) pureBlack else palette.modal
+    val Field = if (pureBlackSurfaces) pureBlack else Color(0xFF1A1D26)
+    val Menu = if (pureBlackSurfaces) pureBlack else Color(0xFF12141A)
+    val Modal = if (pureBlackSurfaces) pureBlack else Color(0xFF12141A)
     val PlayerOverlay = palette.playerOverlay
     val Divider = NuvioPrimitives.neutral750
 
@@ -134,8 +137,9 @@ class NuvioColorScheme(
     val TextDisabled = NuvioPrimitives.neutral700
     val TextInverse = NuvioPrimitives.neutral925
 
-    val FocusRing = palette.focusRing
-    val FocusBackground = palette.focusBackground
+    // NxS: focus is always white, as in the design system.
+    val FocusRing = NuvioPrimitives.white
+    val FocusBackground = Color(0xFF2E3035)
     val FocusContent = NuvioPrimitives.white
     val FocusScrim = NuvioPrimitives.black.copy(alpha = 0.32f)
 

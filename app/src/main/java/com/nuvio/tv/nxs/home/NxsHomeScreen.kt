@@ -166,6 +166,9 @@ fun NxsHomeScreen(
                 previewPlaying = trailer != null,
                 service = hero?.let { state.badges[it.key] },
                 hasKey = state.hasKey,
+                loading = state.loading,
+                error = state.error,
+                onRetry = { viewModel.refresh() },
                 pages = if (focused == null) state.hero.size else 0,
                 page = heroIndex,
                 onPlay = { hero?.let(onPlayTitle) },
@@ -292,6 +295,9 @@ private fun HeroInfo(
     previewPlaying: Boolean,
     service: NxsService?,
     hasKey: Boolean,
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
     pages: Int,
     page: Int,
     onPlay: () -> Unit,
@@ -323,7 +329,20 @@ private fun HeroInfo(
             NxsButton("Add key", onClick = onAddKey, style = NxsButtonStyle.Primary)
             return@Column
         }
-        if (hero == null) return@Column
+        if (hero == null) {
+            if (error != null) {
+                NxsText("NOTHING TO SHOW", NxsType.eyebrow)
+                Spacer(Modifier.height(6.dp))
+                NxsText("Movies and shows didn't load", NxsType.hero.copy(fontSize = 34.sp, lineHeight = 38.sp), maxLines = 2)
+                Spacer(Modifier.height(8.dp))
+                NxsText(error, NxsType.body, color = NxsColors.TextSecondary, maxLines = 3)
+                Spacer(Modifier.height(NxsSpace.md))
+                NxsButton("Try again", onClick = onRetry, style = NxsButtonStyle.Primary)
+            } else if (loading) {
+                NxsText("Loading…", NxsType.body, color = NxsColors.TextSecondary)
+            }
+            return@Column
+        }
         NxsText(
             service?.let { "ON ${it.name.uppercase()}" } ?: if (hero.isMovie) "MOVIE" else "SERIES",
             NxsType.eyebrow

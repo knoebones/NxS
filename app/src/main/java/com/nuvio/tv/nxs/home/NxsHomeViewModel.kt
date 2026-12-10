@@ -24,8 +24,12 @@ data class NxsHomeState(
     val topTen: List<NxsTitle> = emptyList(),
     val rows: List<NxsRow> = emptyList(),
     /** Title key -> the service it streams on (filled in after the rows show). */
-    val badges: Map<String, NxsService> = emptyMap()
+    val badges: Map<String, NxsService> = emptyMap(),
+    /** Set when nothing could be loaded, with the reason. */
+    val error: String? = null
 )
+
+private val ROW_ORDER = listOf("Popular movies", "Popular shows")
 
 @HiltViewModel
 class NxsHomeViewModel @Inject constructor(
@@ -68,25 +72,39 @@ class NxsHomeViewModel @Inject constructor(
                 _state.value = NxsHomeState(loading = false, hasKey = false)
                 return@launch
             }
-            _state.update { it.copy(loading = true, hasKey = true) }
-            coroutineScope {
-                val services = async { catalog.services() }
-                val hero = async { catalog.heroCandidates() }
-                val topTen = async { catalog.topTenShowsToday() }
-                val movies = async { catalog.popularMovies() }
-                val shows = async { catalog.popularShows() }
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        hero = hero.await(),
-                        services = services.await(),
-                        topTen = topTen.await(),
-                        rows = listOf(
-                            NxsRow("Popular movies", items = movies.await()),
-                            NxsRow("Popular shows", items = shows.await())
-                        ).filter { row -> row.items.isNotEmpty() }
-                    )
+            _state.update { it.copy(loading = true, hasKey = true, error = null) }
+            // Each part fills in as soon as it arrives; one slow or failing request never holds
+            // up the rest of the page.
+            kotlinx.coroutines.coroutineScope {
+                launch {
+                    val services = catalog.services()
+                    _state.update { it.copy(services = services) }
                 }
+                launch {
+                    val hero = catalog.heroCandidates()
+                    _state.update { it.copy(hero = hero) }
+                }
+                launch {
+                    val top = catalog.topTenShowsToday()
+                    _state.update { it.copy(topTen = top) }
+                }
+                launch {
+                    val movies = catalog.popularMovies()
+                    _state.update { it.copy(rows = (it.rows.filter { r -> r.title != "Popular movies" } +
+                        NxsRow("Popular movies", items = movies)).filter { r -> r.items.isNotEmpty() }.sortedBy { r -> ROW_ORDER.indexOf(r.title) }) }
+                }
+                launch {
+                    val shows = catalog.popularShows()
+                    _state.update { it.copy(rows = (it.rows.filter { r -> r.title != "Popular shows" } +
+                        NxsRow("Popular shows", items = shows)).filter { r -> r.items.isNotEmpty() }.sortedBy { r -> ROW_ORDER.indexOf(r.title) }) }
+                }
+            }
+            _state.update {
+                val empty = it.hero.isEmpty() && it.topTen.isEmpty() && it.rows.isEmpty()
+                it.copy(
+                    loading = false,
+                    error = if (empty) catalog.lastError ?: "Couldn't load movies and shows." else null
+                )
             }
             loadBadges()
         }
