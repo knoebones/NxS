@@ -49,7 +49,13 @@ data class NxsService(
     val providerIds: List<Int>,
     val logoUrl: String?,
     /** TMDB network of its own shows, for an "Originals" row. */
-    val networkId: Int?
+    val networkId: Int?,
+    /** The service's wordmark (TMDB network logo), for its tile. */
+    val wordmarkUrl: String? = null,
+    /** Tile background, in the service's own style (ARGB). */
+    val tileColor: Long = 0xFF000000,
+    /** Draw the wordmark white (for logos that are dark or don't stand out on the tile). */
+    val wordmarkWhite: Boolean = false
 )
 
 /** One row of titles on a page. */
@@ -70,18 +76,20 @@ class NxsCatalogRepository @Inject constructor(
         val name: String,
         val match: List<String>,
         val fallbackProviderId: Int,
-        val networkId: Int?
+        val networkId: Int?,
+        val tileColor: Long,
+        val wordmarkWhite: Boolean
     )
 
     private val specs = listOf(
-        ServiceSpec("netflix", "Netflix", listOf("netflix"), 8, 213),
-        ServiceSpec("hulu", "Hulu", listOf("hulu"), 15, 453),
-        ServiceSpec("appletv", "Apple TV+", listOf("apple tv plus", "apple tv"), 350, 2552),
-        ServiceSpec("prime", "Prime Video", listOf("amazon prime video", "prime video"), 9, 1024),
-        ServiceSpec("disney", "Disney+", listOf("disney plus"), 337, 2739),
-        ServiceSpec("max", "Max", listOf("hbo max", "max"), 1899, 3186),
-        ServiceSpec("paramount", "Paramount+", listOf("paramount plus"), 531, 4330),
-        ServiceSpec("peacock", "Peacock", listOf("peacock"), 386, 3353)
+        ServiceSpec("netflix", "Netflix", listOf("netflix"), 8, 213, 0xFF000000, false),
+        ServiceSpec("hulu", "Hulu", listOf("hulu"), 15, 453, 0xFF000000, false),
+        ServiceSpec("appletv", "Apple TV+", listOf("apple tv plus", "apple tv"), 350, 2552, 0xFF000000, true),
+        ServiceSpec("prime", "Prime Video", listOf("amazon prime video", "prime video"), 9, 1024, 0xFF0F171E, true),
+        ServiceSpec("disney", "Disney+", listOf("disney plus"), 337, 2739, 0xFF0B1B4B, true),
+        ServiceSpec("max", "Max", listOf("hbo max", "max"), 1899, 3186, 0xFF002BE7, true),
+        ServiceSpec("paramount", "Paramount+", listOf("paramount plus"), 531, 4330, 0xFF0064FF, true),
+        ServiceSpec("peacock", "Peacock", listOf("peacock"), 386, 3353, 0xFF000000, true)
     )
 
     val region: String = Locale.getDefault().country.takeIf { it.length == 2 }?.uppercase() ?: "US"
@@ -119,6 +127,17 @@ class NxsCatalogRepository @Inject constructor(
         // rental store, which has no subscription titles, so it can't add wrong ones.
         fun norm(name: String?) = name.orEmpty().lowercase(Locale.US).replace("+", " plus ")
             .replace(Regex("\\s+"), " ").trim()
+        val wordmarks: Map<String, String?> = coroutineScope {
+            specs.map { spec ->
+                async {
+                    spec.key to spec.networkId?.let { id ->
+                        runCatching { tmdbApi.getNetworkDetails(id, key).body()?.logoPath }.getOrNull()
+                            // TMDB also serves .svg logos as .png at the same path.
+                            ?.let { "$IMG/w500" + it.replace(".svg", ".png") }
+                    }
+                }
+            }.awaitAll().toMap()
+        }
         val resolved = specs.map { spec ->
             val matches = known.filter { p ->
                 val n = norm(p.providerName)
@@ -132,7 +151,10 @@ class NxsCatalogRepository @Inject constructor(
                 providerId = main?.providerId ?: spec.fallbackProviderId,
                 providerIds = ids,
                 logoUrl = main?.logoPath?.let { "$IMG/w154$it" },
-                networkId = spec.networkId
+                networkId = spec.networkId,
+                wordmarkUrl = wordmarks[spec.key],
+                tileColor = spec.tileColor,
+                wordmarkWhite = spec.wordmarkWhite
             )
         }
         if (known.isNotEmpty()) services = resolved
@@ -164,6 +186,23 @@ class NxsCatalogRepository @Inject constructor(
     suspend fun popularShows(): List<NxsTitle> = cached("poptv") {
         load { tmdbApi.getTitleList("tv", "popular", key) }.map { it.toTitle(false) }
             .filter { it.backdropUrl != null }
+    }
+
+    // ------------------------------------------------------------------ title logos
+
+    private val logoCache = ConcurrentHashMap<String, String>() // title key -> url ("" = none)
+
+    /** The title's own logo artwork (English or no-text), for the hero, or null. */
+    suspend fun titleLogo(title: NxsTitle): String? {
+        logoCache[title.key]?.let { return it.ifBlank { null } }
+        val logos = runCatching {
+            if (title.isMovie) tmdbApi.getMovieImages(title.tmdbId, key).body()?.logos
+            else tmdbApi.getTvImages(title.tmdbId, key).body()?.logos
+        }.getOrNull() ?: return null
+        val best = logos.firstOrNull { it.iso6391 == "en" } ?: logos.firstOrNull { it.iso6391 == null }
+        val url = best?.filePath?.let { "$IMG/w500" + it.replace(".svg", ".png") }
+        logoCache[title.key] = url ?: ""
+        return url
     }
 
     // ------------------------------------------------------------------ badges

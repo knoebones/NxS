@@ -112,18 +112,25 @@ fun NxsServiceScreen(
         verticalArrangement = Arrangement.spacedBy(NxsSpace.lg)
     ) {
         item(key = "header") {
-            Column(Modifier.padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(NxsSpace.md)) {
+            Column(Modifier.padding(horizontal = 40.dp), verticalArrangement = Arrangement.spacedBy(NxsSpace.md)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (service?.logoUrl != null) {
-                        AsyncImage(
-                            model = service.logoUrl,
-                            contentDescription = null,
-                            modifier = Modifier.size(56.dp).clip(NxsShapes.panel)
-                        )
-                        Spacer(Modifier.width(NxsSpace.md))
-                    }
                     Column {
-                        NxsText(service?.name ?: "", NxsType.screenTitle, maxLines = 1)
+                        // The service's own wordmark, like opening its app.
+                        if (service?.wordmarkUrl != null) {
+                            AsyncImage(
+                                model = service.wordmarkUrl,
+                                contentDescription = service.name,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                alignment = Alignment.CenterStart,
+                                colorFilter = if (service.wordmarkWhite) {
+                                    androidx.compose.ui.graphics.ColorFilter.tint(androidx.compose.ui.graphics.Color.White)
+                                } else null,
+                                modifier = Modifier.height(52.dp).width(260.dp)
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        } else {
+                            NxsText(service?.name ?: "", NxsType.screenTitle, maxLines = 1)
+                        }
                         NxsText(
                             when {
                                 state.loading -> "Loading what's on ${service?.name ?: "this service"}…"
@@ -156,7 +163,7 @@ fun NxsServiceScreen(
         item(key = "credit") {
             NxsHintBar(
                 "Movie and show data from TMDB · streaming availability by JustWatch",
-                Modifier.padding(start = 28.dp)
+                Modifier.padding(start = 40.dp)
             )
         }
     }

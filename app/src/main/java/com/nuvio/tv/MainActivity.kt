@@ -3119,17 +3119,18 @@ private fun NxsTopNavScaffold(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 28.dp, end = 28.dp, top = 14.dp, bottom = 4.dp)
+                    // TV-safe: TVs cut off the outer few percent of the picture.
+                    .padding(start = 40.dp, end = 40.dp, top = 24.dp, bottom = 8.dp)
                     .onFocusChanged { barHasFocus = it.hasFocus },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 androidx.compose.foundation.Image(
                     painter = androidx.compose.ui.res.painterResource(R.drawable.nxs_logo_mark),
                     contentDescription = "Nuvio × SOVA",
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(26.dp)
                 )
-                Spacer(Modifier.width(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Spacer(Modifier.width(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     tabs.filter { !it.pinnedBottom }.forEach { item ->
                         key(item.route) {
                             com.nuvio.tv.nxs.design.NxsPill(
@@ -3140,7 +3141,8 @@ private fun NxsTopNavScaffold(
                                     onNavigate(item.route)
                                     navigateToDrawerRoute(navController, currentRoute, item.route)
                                 },
-                                modifier = Modifier.focusRequester(requesters.getValue(item.route))
+                                modifier = Modifier.focusRequester(requesters.getValue(item.route)),
+                                large = true
                             )
                         }
                     }
@@ -3156,7 +3158,8 @@ private fun NxsTopNavScaffold(
                                 onNavigate(item.route)
                                 navigateToDrawerRoute(navController, currentRoute, item.route)
                             },
-                            modifier = Modifier.focusRequester(requesters.getValue(item.route))
+                            modifier = Modifier.focusRequester(requesters.getValue(item.route)),
+                            large = true
                         )
                     }
                     Spacer(Modifier.width(10.dp))

@@ -29,8 +29,33 @@ data class NxsHomeState(
 
 @HiltViewModel
 class NxsHomeViewModel @Inject constructor(
-    private val catalog: NxsCatalogRepository
+    private val catalog: NxsCatalogRepository,
+    private val trailers: com.nuvio.tv.data.trailer.TrailerService
 ) : ViewModel() {
+
+    private val trailerCache = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    private object NoTrailer
+
+    /** The title's logo artwork for the hero, or null to show its name as text. */
+    suspend fun logoFor(title: NxsTitle): String? = catalog.titleLogo(title)
+
+    /** A trailer for the hero (TMDB's YouTube trailer, played in-app), or null. */
+    suspend fun trailerFor(title: NxsTitle): com.nuvio.tv.data.trailer.TrailerPlaybackSource? {
+        when (val hit = trailerCache[title.key]) {
+            is com.nuvio.tv.data.trailer.TrailerPlaybackSource -> return hit
+            NoTrailer -> return null
+        }
+        val source = runCatching {
+            trailers.getTrailerPlaybackSourceFromTmdbId(
+                tmdbId = title.tmdbId.toString(),
+                type = title.detailType,
+                title = title.title,
+                year = title.year
+            )
+        }.getOrNull()
+        trailerCache[title.key] = source ?: NoTrailer
+        return source
+    }
 
     private val _state = MutableStateFlow(NxsHomeState())
     val state: StateFlow<NxsHomeState> = _state.asStateFlow()

@@ -172,11 +172,13 @@ fun NxsPill(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    /** Bigger, for the main tabs across the top. */
+    large: Boolean = false
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.height(NxsSize.pillHeight),
+        modifier = modifier.height(if (large) 34.dp else NxsSize.pillHeight),
         shape = ClickableSurfaceDefaults.shape(NxsShapes.pill),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) NxsColors.Focus else NxsColors.Chip,
@@ -193,14 +195,18 @@ fun NxsPill(
         )
     ) {
         Row(
-            modifier = Modifier.fillMaxHeight().padding(horizontal = NxsSpace.sm),
+            modifier = Modifier.fillMaxHeight().padding(horizontal = if (large) NxsSpace.md else NxsSpace.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (icon != null) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(13.dp))
+                Icon(icon, contentDescription = null, modifier = Modifier.size(if (large) 16.dp else 13.dp))
                 Spacer(Modifier.width(6.dp))
             }
-            Text(text = text, style = NxsType.meta.copy(color = Color.Unspecified), maxLines = 1)
+            Text(
+                text = text,
+                style = (if (large) NxsType.button else NxsType.meta).copy(color = Color.Unspecified),
+                maxLines = 1
+            )
         }
     }
 }

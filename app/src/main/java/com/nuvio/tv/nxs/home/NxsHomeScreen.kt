@@ -76,7 +76,7 @@ import kotlinx.coroutines.delay
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 
 /** Where content starts, to the right of the side menu. */
-private val PageStart = 28.dp
+private val PageStart = 40.dp
 private val CardWidth = 200.dp
 private val CardHeight = 113.dp
 
@@ -147,10 +147,23 @@ fun NxsHomeScreen(
             .fillMaxSize()
             .background(NxsColors.Canvas)
     ) {
-        HeroBackdrop(hero)
+        // A trailer starts after resting on a title for a moment (muted, like the reference).
+        val trailer by androidx.compose.runtime.produceState<com.nuvio.tv.data.trailer.TrailerPlaybackSource?>(null, hero?.key) {
+            value = null
+            val title = hero ?: return@produceState
+            delay(1800)
+            value = viewModel.trailerFor(title)
+        }
+        val logo by androidx.compose.runtime.produceState<String?>(null, hero?.key) {
+            value = null
+            hero?.let { value = viewModel.logoFor(it) }
+        }
+        HeroBackdrop(hero, trailer)
         Column(Modifier.fillMaxSize()) {
             HeroInfo(
                 hero = hero,
+                logo = logo,
+                previewPlaying = trailer != null,
                 service = hero?.let { state.badges[it.key] },
                 hasKey = state.hasKey,
                 pages = if (focused == null) state.hero.size else 0,
@@ -224,7 +237,8 @@ fun NxsHomeScreen(
 }
 
 @Composable
-private fun HeroBackdrop(hero: NxsTitle?) {
+private fun HeroBackdrop(hero: NxsTitle?, trailer: com.nuvio.tv.data.trailer.TrailerPlaybackSource?) {
+    var trailerShowing by remember(trailer) { mutableStateOf(false) }
     Box(
         Modifier
             .fillMaxWidth()
@@ -240,6 +254,19 @@ private fun HeroBackdrop(hero: NxsTitle?) {
                     modifier = Modifier.fillMaxSize()
                 )
             }
+        }
+        if (trailer != null) {
+            com.nuvio.tv.ui.components.TrailerPlayer(
+                trailerUrl = trailer.videoUrl,
+                trailerAudioUrl = trailer.audioUrl,
+                isPlaying = true,
+                muted = true,
+                cropToFill = true,
+                onEnded = { trailerShowing = false },
+                onError = { trailerShowing = false },
+                onFirstFrameRendered = { trailerShowing = true },
+                modifier = Modifier.fillMaxSize()
+            )
         }
         Box(
             Modifier
@@ -261,6 +288,8 @@ private fun HeroBackdrop(hero: NxsTitle?) {
 @Composable
 private fun HeroInfo(
     hero: NxsTitle?,
+    logo: String?,
+    previewPlaying: Boolean,
     service: NxsService?,
     hasKey: Boolean,
     pages: Int,
@@ -299,10 +328,29 @@ private fun HeroInfo(
             service?.let { "ON ${it.name.uppercase()}" } ?: if (hero.isMovie) "MOVIE" else "SERIES",
             NxsType.eyebrow
         )
-        Spacer(Modifier.height(6.dp))
-        NxsText(hero.title, NxsType.hero.copy(fontSize = 42.sp, lineHeight = 46.sp), maxLines = 1)
+        Spacer(Modifier.height(8.dp))
+        // The title's own logo artwork when TMDB has one, like Apple TV and Prime Video.
+        if (logo != null) {
+            AsyncImage(
+                model = logo,
+                contentDescription = hero.title,
+                contentScale = ContentScale.Fit,
+                alignment = Alignment.CenterStart,
+                modifier = Modifier.height(78.dp).widthIn(max = 380.dp)
+            )
+        } else {
+            NxsText(hero.title, NxsType.hero.copy(fontSize = 42.sp, lineHeight = 46.sp), maxLines = 1)
+        }
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (previewPlaying) {
+                Box(
+                    Modifier
+                        .clip(NxsShapes.pill)
+                        .background(Color(0x99000000))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) { NxsText("Preview · muted", NxsType.hint, color = NxsColors.TextPrimary) }
+            }
             hero.rating?.let { NxsText("★ ${"%.1f".format(it)}", NxsType.meta, color = NxsColors.Green) }
             hero.year?.let { NxsText(it, NxsType.meta) }
             if (hero.genres.isNotEmpty()) NxsText(hero.genres.joinToString(" · "), NxsType.meta)
@@ -440,26 +488,34 @@ internal fun NxsTitleCard(
 
 @Composable
 private fun ServiceTile(service: NxsService, onClick: () -> Unit, onFocus: () -> Unit) {
+    // Like the services' own TV tiles: their wordmark, filling a tile in their colour.
     NxsCard(
         onClick = onClick,
-        width = 150.dp,
-        height = 84.dp,
+        width = 176.dp,
+        height = 99.dp,
         onFocus = { if (it) onFocus() },
-        background = { Box(Modifier.fillMaxSize().background(NxsColors.Surface2)) }
+        background = { Box(Modifier.fillMaxSize().background(Color(service.tileColor))) }
     ) {
-        Column(
-            Modifier.align(Alignment.Center),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (service.logoUrl != null) {
-                AsyncImage(
-                    model = service.logoUrl,
-                    contentDescription = null,
-                    modifier = Modifier.size(38.dp).clip(NxsShapes.button)
-                )
-            }
-            NxsText(service.name, NxsType.meta, color = NxsColors.TextPrimary, maxLines = 1)
+        if (service.wordmarkUrl != null) {
+            AsyncImage(
+                model = service.wordmarkUrl,
+                contentDescription = service.name,
+                contentScale = ContentScale.Fit,
+                colorFilter = if (service.wordmarkWhite) {
+                    androidx.compose.ui.graphics.ColorFilter.tint(Color.White)
+                } else null,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxSize()
+                    .padding(horizontal = 26.dp, vertical = 24.dp)
+            )
+        } else {
+            NxsText(
+                service.name,
+                NxsType.sectionTitle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                modifier = Modifier.align(Alignment.Center),
+                maxLines = 1
+            )
         }
     }
 }
