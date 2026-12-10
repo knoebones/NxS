@@ -74,7 +74,13 @@ fun NxsGallery(onBack: () -> Unit) {
             .background(NxsColors.Canvas)
     ) {
         NxsRail(
-            logo = { NxsText("NxS", NxsType.cardTitle) },
+            logo = {
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.nuvio.tv.R.drawable.nxs_logo_mark),
+                    contentDescription = "Nuvio × SOVA",
+                    modifier = Modifier.size(22.dp)
+                )
+            },
             bottom = { NxsRailItem(Icons.Outlined.Settings, "Settings", selected = false, onClick = onBack) }
         ) {
             NxsRailItem(Icons.Outlined.Search, "Search", selected = false, onClick = {})
