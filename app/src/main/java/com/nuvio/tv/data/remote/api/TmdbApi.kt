@@ -185,6 +185,30 @@ interface TmdbApi {
         @Query("page") page: Int = 1
     ): Response<TmdbDiscoverResponse>
 
+    /** NxS: TMDB's trending movies or shows today ([mediaType] "movie" or "tv"). */
+    @GET("trending/{media_type}/day")
+    suspend fun getTrendingToday(
+        @Path("media_type") mediaType: String,
+        @Query("api_key") apiKey: String,
+        @Query("page") page: Int = 1
+    ): Response<TmdbDiscoverResponse>
+
+    /** NxS: every streaming service TMDB knows in a country, with its logo (JustWatch data). */
+    @GET("watch/providers/{media_type}")
+    suspend fun getWatchProviderList(
+        @Path("media_type") mediaType: String,
+        @Query("api_key") apiKey: String,
+        @Query("watch_region") watchRegion: String
+    ): Response<TmdbWatchProviderListResponse>
+
+    /** NxS: where one movie or show streams, per country (JustWatch data). */
+    @GET("{media_type}/{id}/watch/providers")
+    suspend fun getTitleWatchProviders(
+        @Path("media_type") mediaType: String,
+        @Path("id") id: Int,
+        @Query("api_key") apiKey: String
+    ): Response<TmdbTitleWatchProvidersResponse>
+
     /** Live TV fork: TMDB's popular or top rated movies or shows ([list] "popular" or "top_rated"). */
     @GET("{media_type}/{list}")
     suspend fun getTitleList(
@@ -845,4 +869,29 @@ data class TmdbNetworkDetailsResponse(
     @Json(name = "homepage") val homepage: String? = null,
     @Json(name = "logo_path") val logoPath: String? = null,
     @Json(name = "origin_country") val originCountry: String? = null
+)
+
+// NxS: streaming services (TMDB watch providers, data by JustWatch).
+@JsonClass(generateAdapter = true)
+data class TmdbWatchProviderListResponse(
+    @Json(name = "results") val results: List<TmdbWatchProvider>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbWatchProvider(
+    @Json(name = "provider_id") val providerId: Int,
+    @Json(name = "provider_name") val providerName: String? = null,
+    @Json(name = "logo_path") val logoPath: String? = null,
+    @Json(name = "display_priority") val displayPriority: Int? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbTitleWatchProvidersResponse(
+    @Json(name = "id") val id: Int? = null,
+    @Json(name = "results") val results: Map<String, TmdbRegionWatchProviders>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbRegionWatchProviders(
+    @Json(name = "flatrate") val flatrate: List<TmdbWatchProvider>? = null
 )

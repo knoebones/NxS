@@ -1,0 +1,292 @@
+package com.nuvio.tv.nxs.catalog
+
+import android.util.Log
+import com.nuvio.tv.core.tmdb.TmdbKey
+import com.nuvio.tv.data.remote.api.TmdbApi
+import com.nuvio.tv.data.remote.api.TmdbDiscoverResponse
+import com.nuvio.tv.data.remote.api.TmdbDiscoverResult
+import com.nuvio.tv.data.remote.api.TmdbWatchProvider
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import retrofit2.Response
+import java.time.LocalDate
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** One movie or show from TMDB, as NxS shows it. */
+data class NxsTitle(
+    val tmdbId: Int,
+    val isMovie: Boolean,
+    val title: String,
+    val overview: String?,
+    val backdropUrl: String?,
+    val heroUrl: String?,
+    val year: String?,
+    val rating: Double?,
+    val genres: List<String>,
+    val popularity: Double
+) {
+    /** Unique across movies and shows. */
+    val key: String get() = (if (isMovie) "movie:" else "tv:") + tmdbId
+    /** What the details page opens. */
+    val detailId: String get() = "tmdb:$tmdbId"
+    val detailType: String get() = if (isMovie) "movie" else "series"
+}
+
+/** A streaming service NxS shows as a tile and a badge. */
+data class NxsService(
+    val key: String,
+    val name: String,
+    val providerId: Int,
+    val logoUrl: String?,
+    /** TMDB network of its own shows, for an "Originals" row. */
+    val networkId: Int?
+)
+
+/** One row of titles on a page. */
+data class NxsRow(val title: String, val note: String? = null, val items: List<NxsTitle>)
+
+/**
+ * NxS's catalogs, all from TMDB with the person's own key: trending, popular, and each streaming
+ * service's own page. Where a title streams comes from TMDB's watch-provider data (JustWatch).
+ * Results are kept in memory for 30 minutes so moving around the app doesn't ask TMDB again.
+ */
+@Singleton
+class NxsCatalogRepository @Inject constructor(
+    private val tmdbApi: TmdbApi
+) {
+    /** The services NxS offers, in tile order. Names are matched against TMDB's list. */
+    private data class ServiceSpec(
+        val key: String,
+        val name: String,
+        val match: List<String>,
+        val fallbackProviderId: Int,
+        val networkId: Int?
+    )
+
+    private val specs = listOf(
+        ServiceSpec("netflix", "Netflix", listOf("netflix"), 8, 213),
+        ServiceSpec("hulu", "Hulu", listOf("hulu"), 15, 453),
+        ServiceSpec("appletv", "Apple TV+", listOf("apple tv+", "apple tv plus", "apple tv"), 350, 2552),
+        ServiceSpec("prime", "Prime Video", listOf("amazon prime video", "prime video"), 9, 1024),
+        ServiceSpec("disney", "Disney+", listOf("disney plus", "disney+"), 337, 2739),
+        ServiceSpec("max", "Max", listOf("hbo max", "max"), 1899, 3186),
+        ServiceSpec("paramount", "Paramount+", listOf("paramount plus", "paramount+"), 531, 4330),
+        ServiceSpec("peacock", "Peacock", listOf("peacock premium", "peacock"), 386, 3353)
+    )
+
+    val region: String = Locale.getDefault().country.takeIf { it.length == 2 }?.uppercase() ?: "US"
+
+    private val key: String get() = TmdbKey.value
+    fun hasKey(): Boolean = key.isNotBlank()
+
+    private class Cached<out T>(val value: T, val at: Long)
+    private val cache = ConcurrentHashMap<String, Cached<Any>>()
+    private val servicesLock = Mutex()
+    private var services: List<NxsService>? = null
+    private val badgeCache = ConcurrentHashMap<String, String>() // title key -> service key ("" = none)
+    private val badgeLimit = Semaphore(6)
+
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T : Any> cached(name: String, load: suspend () -> T): T {
+        val hit = cache[name]
+        if (hit != null && System.currentTimeMillis() - hit.at < CACHE_MS) return hit.value as T
+        val value = load()
+        cache[name] = Cached(value, System.currentTimeMillis())
+        return value
+    }
+
+    /** The streaming services, with logos and ids from TMDB (falls back to known ids offline). */
+    suspend fun services(): List<NxsService> = servicesLock.withLock {
+        services?.let { return it }
+        val known: List<TmdbWatchProvider> = runCatching {
+            val movie = tmdbApi.getWatchProviderList("movie", key, region).body()?.results.orEmpty()
+            val tv = tmdbApi.getWatchProviderList("tv", key, region).body()?.results.orEmpty()
+            (movie + tv).distinctBy { it.providerId }
+        }.getOrElse { emptyList() }
+        val resolved = specs.map { spec ->
+            val match = spec.match.firstNotNullOfOrNull { wanted ->
+                known.filter { it.providerName?.lowercase(Locale.US) == wanted }
+                    .minByOrNull { it.displayPriority ?: Int.MAX_VALUE }
+            }
+            NxsService(
+                key = spec.key,
+                name = spec.name,
+                providerId = match?.providerId ?: spec.fallbackProviderId,
+                logoUrl = match?.logoPath?.let { "$IMG/w154$it" },
+                networkId = spec.networkId
+            )
+        }
+        if (known.isNotEmpty()) services = resolved
+        resolved
+    }
+
+    suspend fun service(key: String): NxsService? = services().firstOrNull { it.key == key }
+
+    // ------------------------------------------------------------------ Home
+
+    suspend fun heroCandidates(): List<NxsTitle> = cached("hero") {
+        coroutineScope {
+            val movies = async { load { tmdbApi.getTrendingToday("movie", key) }.map { it.toTitle(true) } }
+            val shows = async { load { tmdbApi.getTrendingToday("tv", key) }.map { it.toTitle(false) } }
+            interleave(shows.await(), movies.await()).filter { it.heroUrl != null }.take(6)
+        }
+    }
+
+    suspend fun topTenShowsToday(): List<NxsTitle> = cached("top10tv") {
+        load { tmdbApi.getTrendingToday("tv", key) }.map { it.toTitle(false) }
+            .filter { it.backdropUrl != null }.take(10)
+    }
+
+    suspend fun popularMovies(): List<NxsTitle> = cached("popmovie") {
+        load { tmdbApi.getTitleList("movie", "popular", key) }.map { it.toTitle(true) }
+            .filter { it.backdropUrl != null }
+    }
+
+    suspend fun popularShows(): List<NxsTitle> = cached("poptv") {
+        load { tmdbApi.getTitleList("tv", "popular", key) }.map { it.toTitle(false) }
+            .filter { it.backdropUrl != null }
+    }
+
+    // ------------------------------------------------------------------ badges
+
+    /** Which of NxS's services [title] streams on in this country (subscription), or null. */
+    suspend fun serviceFor(title: NxsTitle): NxsService? {
+        val all = services()
+        val known = badgeCache[title.key]
+        if (known != null) return all.firstOrNull { it.key == known }
+        val providerIds = badgeLimit.withPermit {
+            runCatching {
+                tmdbApi.getTitleWatchProviders(if (title.isMovie) "movie" else "tv", title.tmdbId, key)
+                    .body()?.results?.get(region)?.flatrate.orEmpty().map { it.providerId }
+            }.getOrNull()
+        } ?: return null
+        val match = all.firstOrNull { it.providerId in providerIds }
+        badgeCache[title.key] = match?.key ?: ""
+        return match
+    }
+
+    // ------------------------------------------------------------------ a service's own page
+
+    suspend fun servicePage(service: NxsService): List<NxsRow> = cached("service:${service.key}") {
+        val p = service.providerId.toString()
+        val today = LocalDate.now().toString()
+        coroutineScope {
+            fun movies(sort: String, genres: String? = null, votes: Int? = null, released: Boolean = false) = async {
+                load {
+                    tmdbApi.discoverMovies(
+                        apiKey = key, sortBy = sort, withGenres = genres, voteCountGte = votes,
+                        releaseDateLte = if (released) today else null,
+                        watchRegion = region, withWatchProviders = p, withWatchMonetizationTypes = "flatrate"
+                    )
+                }.map { it.toTitle(true) }
+            }
+            fun shows(sort: String, genres: String? = null, votes: Int? = null, released: Boolean = false, network: Int? = null) = async {
+                load {
+                    tmdbApi.discoverTv(
+                        apiKey = key, sortBy = sort, withGenres = genres, voteCountGte = votes,
+                        firstAirDateLte = if (released) today else null,
+                        withNetworks = network?.toString(),
+                        watchRegion = if (network == null) region else null,
+                        withWatchProviders = if (network == null) p else null,
+                        withWatchMonetizationTypes = if (network == null) "flatrate" else null
+                    )
+                }.map { it.toTitle(false) }
+            }
+
+            val popularShows = shows("popularity.desc")
+            val popularMovies = movies("popularity.desc")
+            val originals = service.networkId?.let { shows("popularity.desc", network = it) }
+            val topShows = shows("vote_average.desc", votes = 300)
+            val topMovies = movies("vote_average.desc", votes = 500)
+            val newShows = shows("first_air_date.desc", votes = 5, released = true)
+            val newMovies = movies("primary_release_date.desc", votes = 10, released = true)
+            val genreRows = GENRES.map { g ->
+                Triple(g.name, g.tv?.let { shows("popularity.desc", genres = it.toString()) },
+                    g.movie?.let { movies("popularity.desc", genres = it.toString()) })
+            }
+
+            val rows = mutableListOf<NxsRow>()
+            rows += NxsRow("Popular on ${service.name}", "most watched right now",
+                byPopularity(popularShows.await() + popularMovies.await()))
+            originals?.await()?.let { rows += NxsRow("${service.name} Originals", "made by ${service.name}", it) }
+            rows += NxsRow("Top shows", "highest rated", topShows.await())
+            rows += NxsRow("Top movies", "highest rated", topMovies.await())
+            rows += NxsRow("New on ${service.name}", "recently released",
+                interleave(newShows.await(), newMovies.await()))
+            genreRows.forEach { (name, tv, movie) ->
+                rows += NxsRow(name, null, byPopularity(tv?.await().orEmpty() + movie?.await().orEmpty()))
+            }
+            rows.map { row -> row.copy(items = row.items.filter { it.backdropUrl != null }.distinctBy { it.key }) }
+                .filter { it.items.isNotEmpty() }
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private suspend fun load(call: suspend () -> Response<TmdbDiscoverResponse>): List<TmdbDiscoverResult> {
+        if (key.isBlank()) return emptyList()
+        return runCatching { call().body()?.results.orEmpty() }
+            .onFailure { Log.w(TAG, "TMDB request failed: ${it.message}") }
+            .getOrElse { emptyList() }
+    }
+
+    private fun TmdbDiscoverResult.toTitle(movie: Boolean) = NxsTitle(
+        tmdbId = id,
+        isMovie = movie,
+        title = (if (movie) title else name) ?: title ?: name ?: originalTitle ?: originalName ?: "",
+        overview = overview?.takeIf { it.isNotBlank() },
+        backdropUrl = backdropPath?.let { "$IMG/w780$it" },
+        heroUrl = backdropPath?.let { "$IMG/w1280$it" },
+        year = (releaseDate ?: firstAirDate)?.take(4)?.takeIf { it.length == 4 },
+        rating = voteAverage?.takeIf { (voteCount ?: 0) > 20 && it > 0.0 },
+        genres = genreIds.orEmpty().mapNotNull { GENRE_NAMES[it] }.distinct().take(2),
+        popularity = popularity ?: 0.0
+    )
+
+    private fun byPopularity(items: List<NxsTitle>) = items.sortedByDescending { it.popularity }
+
+    private fun interleave(a: List<NxsTitle>, b: List<NxsTitle>): List<NxsTitle> {
+        val out = ArrayList<NxsTitle>(a.size + b.size)
+        for (i in 0 until maxOf(a.size, b.size)) {
+            a.getOrNull(i)?.let(out::add)
+            b.getOrNull(i)?.let(out::add)
+        }
+        return out
+    }
+
+    private data class Genre(val name: String, val tv: Int?, val movie: Int?)
+
+    companion object {
+        private const val TAG = "NxsCatalog"
+        private const val IMG = "https://image.tmdb.org/t/p"
+        private const val CACHE_MS = 30 * 60 * 1000L
+
+        private val GENRES = listOf(
+            Genre("Crime", 80, 80),
+            Genre("Action & Adventure", 10759, 28),
+            Genre("Drama", 18, 18),
+            Genre("Comedy", 35, 35),
+            Genre("Sci-Fi & Fantasy", 10765, 878),
+            Genre("Reality", 10764, null),
+            Genre("Documentaries", 99, 99)
+        )
+
+        /** TMDB's standard genre ids, movies and shows together. */
+        private val GENRE_NAMES = mapOf(
+            28 to "Action", 12 to "Adventure", 16 to "Animation", 35 to "Comedy", 80 to "Crime",
+            99 to "Documentary", 18 to "Drama", 10751 to "Family", 14 to "Fantasy", 36 to "History",
+            27 to "Horror", 10402 to "Music", 9648 to "Mystery", 10749 to "Romance",
+            878 to "Sci-Fi", 53 to "Thriller", 10752 to "War", 37 to "Western",
+            10759 to "Action", 10762 to "Kids", 10763 to "News", 10764 to "Reality",
+            10765 to "Sci-Fi", 10766 to "Soap", 10767 to "Talk", 10768 to "War"
+        )
+    }
+}

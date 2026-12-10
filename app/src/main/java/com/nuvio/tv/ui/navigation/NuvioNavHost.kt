@@ -452,68 +452,34 @@ private fun PlaybackNavHost(
                 // Not as a menu page: Back comes straight back to Home.
                 onOpenRecordings = { navController.navigate(Screen.RecordingsOpened.route) { launchSingleTop = true } }
             ) {
-            HomeScreen(
-                onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
-                    val heroBackdrop = HeroBackdropState.consumeAndClear()
+            // NxS: the new Home (TMDB catalogs, streaming services, Continue Watching).
+            com.nuvio.tv.nxs.home.NxsHomeScreen(
+                onOpenTitle = { title ->
                     navController.navigate(
                         Screen.Detail.createRoute(
-                            itemId = itemId,
-                            itemType = itemType,
-                            addonBaseUrl = addonBaseUrl,
-                            heroBackdropUrl = heroBackdrop
+                            itemId = title.detailId,
+                            itemType = title.detailType,
+                            heroBackdropUrl = title.heroUrl
                         )
                     )
                 },
-                onContinueWatchingClick = onContinueWatchingClick@{ item ->
+                onPlayTitle = { title ->
+                    navController.navigate(
+                        Screen.Detail.createRoute(
+                            itemId = title.detailId,
+                            itemType = title.detailType,
+                            heroBackdropUrl = title.heroUrl,
+                            playOnLoad = true
+                        )
+                    )
+                },
+                onOpenService = { key -> navController.navigate(Screen.NxsService.createRoute(key)) },
+                onContinueWatching = onContinueWatchingClick@{ item ->
                     if (!playbackAvailability.canStream(item)) {
                         Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
                         return@onContinueWatchingClick
                     }
                     navController.navigate(createContinueWatchingRoute(item))
-                },
-                onContinueWatchingStartFromBeginning = onContinueWatchingStartFromBeginning@{ item ->
-                    if (!playbackAvailability.canStream(item)) {
-                        Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
-                        return@onContinueWatchingStartFromBeginning
-                    }
-                    navController.navigate(
-                        createContinueWatchingRoute(item, startFromBeginning = true)
-                    )
-                },
-                onContinueWatchingPlayManually = onContinueWatchingPlayManually@{ item ->
-                    if (!playbackAvailability.canStream(item)) {
-                        Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
-                        return@onContinueWatchingPlayManually
-                    }
-                    navController.navigate(
-                        createContinueWatchingRoute(item, manualSelection = true)
-                    )
-                },
-                onDownloadCatalogMovie = { item ->
-                    navController.navigate(Screen.Stream.createRoute(
-                        videoId = item.id,
-                        contentType = item.apiType,
-                        title = item.name,
-                        poster = item.poster,
-                        backdrop = item.backdropUrl,
-                        logo = item.logo,
-                        contentId = item.id,
-                        downloadMode = true
-                    ))
-                },
-                onDownloadCatalogSeries = { item, addonBaseUrl ->
-                    navController.navigate(Screen.Detail.createRoute(
-                        item.id, item.apiType, addonBaseUrl, chooseDownloadEpisode = true
-                    ))
-                },
-                onDownloadContinueWatching = { item ->
-                    navController.navigate(createContinueWatchingRoute(item, downloadMode = true))
-                },
-                onNavigateToCatalogSeeAll = { catalogId, addonId, type ->
-                    navController.navigate(Screen.CatalogSeeAll.createRoute(catalogId, addonId, type))
-                },
-                onNavigateToFolderDetail = { collectionId, folderId ->
-                    navController.navigate(Screen.FolderDetail.createRoute(collectionId, folderId))
                 }
             )
             }
@@ -2050,6 +2016,25 @@ private fun PlaybackNavHost(
         composable(Screen.PlaybackSettings.route) {
             PlaybackSettingsScreen(
                 onBackPress = { navController.popBackStack() }
+            )
+        }
+
+        // NxS: a streaming service's own catalog page.
+        composable(
+            route = Screen.NxsService.route,
+            arguments = listOf(navArgument("serviceKey") { type = NavType.StringType })
+        ) {
+            com.nuvio.tv.nxs.home.NxsServiceScreen(
+                onOpenTitle = { title ->
+                    navController.navigate(
+                        Screen.Detail.createRoute(
+                            itemId = title.detailId,
+                            itemType = title.detailType,
+                            heroBackdropUrl = title.heroUrl
+                        )
+                    )
+                },
+                onBack = { navController.popBackStack() }
             )
         }
 

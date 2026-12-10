@@ -182,6 +182,10 @@ sealed class Screen(val route: String) {
     data object ThemeSettings : Screen("theme_settings")
     data object PlaybackSettings : Screen("playback_settings")
     data object About : Screen("about")
+    /** NxS: a streaming service's catalog page ([serviceKey] like "netflix" or "paramount"). */
+    data object NxsService : Screen("nxs_service/{serviceKey}") {
+        fun createRoute(serviceKey: String): String = "nxs_service/$serviceKey"
+    }
     data object SupportersContributors : Screen("supporters_contributors")
     data object LicensesAttributions : Screen("licenses_attributions")
     data object AddonManager : Screen("addon_manager")

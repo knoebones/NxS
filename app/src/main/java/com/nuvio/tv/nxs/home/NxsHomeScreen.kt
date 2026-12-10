@@ -1,0 +1,450 @@
+@file:OptIn(ExperimentalTvMaterial3Api::class)
+
+package com.nuvio.tv.nxs.home
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.nuvio.tv.core.tmdb.TmdbKey
+import com.nuvio.tv.nxs.catalog.NxsRow
+import com.nuvio.tv.nxs.catalog.NxsService
+import com.nuvio.tv.nxs.catalog.NxsTitle
+import com.nuvio.tv.nxs.design.NxsBadge
+import com.nuvio.tv.nxs.design.NxsButton
+import com.nuvio.tv.nxs.design.NxsButtonStyle
+import com.nuvio.tv.nxs.design.NxsCard
+import com.nuvio.tv.nxs.design.NxsColors
+import com.nuvio.tv.nxs.design.NxsContinueCard
+import com.nuvio.tv.nxs.design.NxsHintBar
+import com.nuvio.tv.nxs.design.NxsSectionHeader
+import com.nuvio.tv.nxs.design.NxsShapes
+import com.nuvio.tv.nxs.design.NxsSpace
+import com.nuvio.tv.nxs.design.NxsText
+import com.nuvio.tv.nxs.design.NxsType
+import com.nuvio.tv.ui.screens.home.ContinueWatchingItem
+import com.nuvio.tv.ui.screens.home.HomeViewModel
+import kotlinx.coroutines.delay
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+
+/** Where content starts, to the right of the side menu. */
+private val PageStart = 28.dp
+private val CardWidth = 200.dp
+private val CardHeight = 113.dp
+
+/**
+ * The NxS Home screen: hero, Continue Watching, streaming services, Top 10 shows today,
+ * popular movies and popular shows. Catalogs come from TMDB with the person's own key.
+ */
+@Composable
+fun NxsHomeScreen(
+    onOpenTitle: (NxsTitle) -> Unit,
+    onPlayTitle: (NxsTitle) -> Unit,
+    onOpenService: (String) -> Unit,
+    onContinueWatching: (ContinueWatchingItem) -> Unit,
+    viewModel: NxsHomeViewModel = hiltViewModel(),
+    homeViewModel: HomeViewModel = hiltViewModel()
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
+    val continueWatching = homeState.continueWatchingItems
+
+    // First run: ask for the person's own TMDB key once.
+    val context = LocalContext.current
+    var askKey by rememberSaveable {
+        mutableStateOf(TmdbKey.value.isBlank() && !TmdbKey.promptShown(context))
+    }
+    if (askKey) {
+        com.nuvio.tv.ui.screens.settings.NxsTmdbKeyDialog(
+            currentValue = "",
+            welcome = true,
+            onSave = {
+                TmdbKey.markPromptShown(context)
+                askKey = false
+                viewModel.refresh()
+            },
+            onDismiss = {
+                TmdbKey.markPromptShown(context)
+                askKey = false
+            }
+        )
+    }
+
+    // The hero shows the focused title; with nothing focused it turns through today's picks.
+    var focused by remember { mutableStateOf<NxsTitle?>(null) }
+    var heroIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(state.hero.size, focused) {
+        while (focused == null && state.hero.size > 1) {
+            delay(9000)
+            heroIndex = (heroIndex + 1) % state.hero.size
+        }
+    }
+    val hero = focused ?: state.hero.getOrNull(heroIndex)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(NxsColors.Canvas)
+    ) {
+        HeroBackdrop(hero)
+        Column(Modifier.fillMaxSize()) {
+            HeroInfo(
+                hero = hero,
+                service = hero?.let { state.badges[it.key] },
+                hasKey = state.hasKey,
+                pages = if (focused == null) state.hero.size else 0,
+                page = heroIndex,
+                onPlay = { hero?.let(onPlayTitle) },
+                onInfo = { hero?.let(onOpenTitle) },
+                onAddKey = { askKey = true }
+            )
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(top = NxsSpace.xs, bottom = NxsSpace.xxl),
+                verticalArrangement = Arrangement.spacedBy(NxsSpace.lg)
+            ) {
+                if (continueWatching.isNotEmpty()) {
+                    item(key = "cw") {
+                        RowSection("Continue Watching") {
+                            items(continueWatching, key = { it.rowKey() }) { item ->
+                                ContinueCard(item, onClick = { onContinueWatching(item) }, onFocus = { focused = null })
+                            }
+                        }
+                    }
+                }
+                if (state.services.isNotEmpty()) {
+                    item(key = "services") {
+                        RowSection("Streaming services") {
+                            items(state.services, key = { it.key }) { service ->
+                                ServiceTile(service, onClick = { onOpenService(service.key) }, onFocus = { focused = null })
+                            }
+                        }
+                    }
+                }
+                if (state.topTen.isNotEmpty()) {
+                    item(key = "top10") {
+                        RowSection("Top 10 shows today") {
+                            itemsIndexed(state.topTen, key = { _, t -> t.key }) { index, title ->
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    NxsText(
+                                        "${index + 1}",
+                                        NxsType.hero.copy(fontSize = 84.sp, lineHeight = 84.sp, fontWeight = FontWeight.Black),
+                                        color = NxsColors.Control,
+                                        maxLines = 1
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    NxsTitleCard(title, state.badges[title.key], { onOpenTitle(title) }, { focused = title })
+                                }
+                            }
+                        }
+                    }
+                }
+                state.rows.forEach { row ->
+                    item(key = "row:${row.title}") {
+                        TitleRow(row, state.badges, onOpenTitle) { focused = it }
+                    }
+                }
+                item(key = "credit") {
+                    NxsHintBar(
+                        "Movie and show data from TMDB · streaming availability by JustWatch",
+                        Modifier.padding(start = PageStart)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroBackdrop(hero: NxsTitle?) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(330.dp)
+    ) {
+        Crossfade(targetState = hero?.heroUrl, animationSpec = tween(400), label = "hero") { url ->
+            if (url != null) {
+                AsyncImage(
+                    model = url,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopEnd,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0f to NxsColors.Canvas, 0.35f to NxsColors.Canvas.copy(alpha = 0.85f), 0.7f to Color.Transparent
+                    )
+                )
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to NxsColors.Canvas))
+        )
+    }
+}
+
+@Composable
+private fun HeroInfo(
+    hero: NxsTitle?,
+    service: NxsService?,
+    hasKey: Boolean,
+    pages: Int,
+    page: Int,
+    onPlay: () -> Unit,
+    onInfo: () -> Unit,
+    onAddKey: () -> Unit
+) {
+    Column(
+        Modifier
+            .height(270.dp)
+            .padding(start = PageStart, top = 36.dp)
+            .widthIn(max = 560.dp),
+        verticalArrangement = Arrangement.Top
+    ) {
+        if (!hasKey) {
+            NxsText("WELCOME TO NXS", NxsType.eyebrow)
+            Spacer(Modifier.height(6.dp))
+            NxsText("Add your TMDB key", NxsType.hero, maxLines = 1)
+            Spacer(Modifier.height(8.dp))
+            NxsText(
+                "Movies, shows and streaming-service catalogs need a free key from themoviedb.org. Continue Watching and Live TV work without it.",
+                NxsType.body, color = NxsColors.TextSecondary, maxLines = 3
+            )
+            Spacer(Modifier.height(NxsSpace.md))
+            NxsButton("Add key", onClick = onAddKey, style = NxsButtonStyle.Primary)
+            return@Column
+        }
+        if (hero == null) return@Column
+        NxsText(
+            service?.let { "ON ${it.name.uppercase()}" } ?: if (hero.isMovie) "MOVIE" else "SERIES",
+            NxsType.eyebrow
+        )
+        Spacer(Modifier.height(6.dp))
+        NxsText(hero.title, NxsType.hero.copy(fontSize = 42.sp, lineHeight = 46.sp), maxLines = 1)
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            hero.rating?.let { NxsText("★ ${"%.1f".format(it)}", NxsType.meta, color = NxsColors.Green) }
+            hero.year?.let { NxsText(it, NxsType.meta) }
+            if (hero.genres.isNotEmpty()) NxsText(hero.genres.joinToString(" · "), NxsType.meta)
+            NxsBadge(if (hero.isMovie) "MOVIE" else "SERIES")
+        }
+        Spacer(Modifier.height(10.dp))
+        hero.overview?.let {
+            NxsText(it, NxsType.body, color = NxsColors.TextSecondary, maxLines = 2)
+        }
+        Spacer(Modifier.height(NxsSpace.md))
+        Row(horizontalArrangement = Arrangement.spacedBy(NxsSpace.xs)) {
+            NxsButton("Play", onClick = onPlay, style = NxsButtonStyle.Primary, icon = Icons.Rounded.PlayArrow)
+            NxsButton("More info", onClick = onInfo, icon = Icons.Outlined.Info)
+        }
+        if (pages > 1) {
+            Spacer(Modifier.height(NxsSpace.md))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                repeat(pages) { i ->
+                    Box(
+                        Modifier
+                            .size(width = if (i == page) 16.dp else 6.dp, height = 3.dp)
+                            .clip(NxsShapes.pill)
+                            .background(if (i == page) NxsColors.TextPrimary else NxsColors.TextTertiary)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A titled row whose cards scroll sideways without being cut off by the side menu. */
+@Composable
+private fun RowSection(
+    title: String,
+    note: String? = null,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(NxsSpace.sm)) {
+        NxsSectionHeader(title, Modifier.padding(start = PageStart), note = note)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = PageStart, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+internal fun TitleRow(
+    row: NxsRow,
+    badges: Map<String, NxsService>,
+    onOpenTitle: (NxsTitle) -> Unit,
+    onFocusTitle: (NxsTitle) -> Unit
+) {
+    RowSection(row.title, row.note) {
+        items(row.items, key = { it.key }) { title ->
+            NxsTitleCard(title, badges[title.key], { onOpenTitle(title) }, { onFocusTitle(title) })
+        }
+    }
+}
+
+/** A landscape title card: TMDB artwork, the title, and the service it streams on. */
+@Composable
+internal fun NxsTitleCard(
+    title: NxsTitle,
+    service: NxsService?,
+    onClick: () -> Unit,
+    onFocused: () -> Unit,
+    width: Dp = CardWidth,
+    height: Dp = CardHeight
+) {
+    NxsCard(
+        onClick = onClick,
+        width = width,
+        height = height,
+        onFocus = { if (it) onFocused() },
+        background = {
+            AsyncImage(
+                model = title.backdropUrl,
+                contentDescription = title.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color(0xE6000000)))
+            )
+        }
+    ) {
+        if (service?.logoUrl != null) {
+            AsyncImage(
+                model = service.logoUrl,
+                contentDescription = service.name,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(7.dp)
+                    .size(20.dp)
+                    .clip(NxsShapes.badge)
+            )
+        }
+        NxsText(
+            title.title,
+            NxsType.cardTitle,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun ServiceTile(service: NxsService, onClick: () -> Unit, onFocus: () -> Unit) {
+    NxsCard(
+        onClick = onClick,
+        width = 150.dp,
+        height = 84.dp,
+        onFocus = { if (it) onFocus() },
+        background = { Box(Modifier.fillMaxSize().background(NxsColors.Surface2)) }
+    ) {
+        Column(
+            Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (service.logoUrl != null) {
+                AsyncImage(
+                    model = service.logoUrl,
+                    contentDescription = null,
+                    modifier = Modifier.size(38.dp).clip(NxsShapes.button)
+                )
+            }
+            NxsText(service.name, NxsType.meta, color = NxsColors.TextPrimary, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun ContinueCard(item: ContinueWatchingItem, onClick: () -> Unit, onFocus: () -> Unit) {
+    val (name, subtitle, image, fraction) = when (item) {
+        is ContinueWatchingItem.InProgress -> {
+            val p = item.progress
+            val frac = p.progressPercent?.div(100f)
+                ?: if (p.duration > 0) p.position.toFloat() / p.duration else 0f
+            val left = if (p.duration > 0) ((p.duration - p.position) / 60000L).coerceAtLeast(1) else null
+            val leftText = left?.let { if (it >= 60) "${it / 60}h ${it % 60}m left" else "${it}m left" }
+            val ep = if (p.season != null && p.episode != null) "S${p.season}:E${p.episode}" else null
+            Quad(p.name, listOfNotNull(ep, leftText).joinToString(" · "), p.backdrop ?: p.poster, frac)
+        }
+        is ContinueWatchingItem.NextUp -> {
+            val i = item.info
+            Quad(i.name, "S${i.season}:E${i.episode} · Next up", i.thumbnail ?: i.backdrop ?: i.poster, 0f)
+        }
+    }
+    Box(Modifier) {
+        NxsContinueCard(
+            title = name,
+            subtitle = subtitle,
+            progress = fraction,
+            onClick = onClick,
+            modifier = Modifier.onFocusChanged { if (it.isFocused) onFocus() },
+            art = if (image != null) {
+                { AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+            } else null
+        )
+    }
+}
+
+private data class Quad(val name: String, val subtitle: String, val image: String?, val fraction: Float)
+
+private fun ContinueWatchingItem.rowKey(): String = when (this) {
+    is ContinueWatchingItem.InProgress -> "p:${progress.contentId}:${progress.videoId}"
+    is ContinueWatchingItem.NextUp -> "n:${info.contentId}:${info.videoId}"
+}
