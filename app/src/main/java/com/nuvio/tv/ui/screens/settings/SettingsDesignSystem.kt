@@ -383,7 +383,9 @@ internal fun SettingsRailButton(
     onFocused: () -> Unit = {},
     icon: ImageVector? = null,
     rawIconRes: Int? = null,
-    suppressSelectedVisual: Boolean = false
+    suppressSelectedVisual: Boolean = false,
+    /** NxS: draws the icon white on a rounded tile of this colour. */
+    tileColor: Color? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val zen = isFlatSettingsStyle()
@@ -462,7 +464,33 @@ internal fun SettingsRailButton(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (rawIconRes != null) {
+                    if (zen && tileColor != null && (rawIconRes != null || icon != null)) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(tileColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (rawIconRes != null) {
+                                Image(
+                                    painter = rememberRawSvgPainter(rawIconRes),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp),
+                                    contentScale = ContentScale.Fit,
+                                    colorFilter = ColorFilter.tint(Color.White)
+                                )
+                            } else if (icon != null) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                    } else if (rawIconRes != null) {
                         Image(
                             painter = rememberRawSvgPainter(rawIconRes),
                             contentDescription = null,

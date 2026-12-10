@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -145,16 +146,14 @@ fun AboutSettingsContent(
                                 UpdateChannelSettings(initialFocusRequester, modifier = firstRowModifier)
                             }
 
-                            // NxS: opens the design preview (every new design piece on one screen).
-                            SettingsActionRow(
-                                title = "NxS design preview",
-                                subtitle = "See the new NxS look: buttons, cards, focus and settings rows",
-                                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                onClick = {
-                                    context.startActivity(
-                                        Intent(context, com.nuvio.tv.nxs.design.NxsGalleryActivity::class.java)
-                                    )
-                                }
+                            // NxS: settings pages from the old Nuvio screens are hidden; this brings them back.
+                            val showClassic by remember(context) { NxsClassicSettings.flow(context) }
+                                .collectAsStateWithLifecycle()
+                            SettingsToggleRow(
+                                title = "Show classic settings",
+                                subtitle = "Adds back settings pages for the old Nuvio screens, like the classic Home layouts",
+                                checked = showClassic == true,
+                                onToggle = { NxsClassicSettings.set(context, showClassic != true) }
                             )
 
                             SettingsActionRow(

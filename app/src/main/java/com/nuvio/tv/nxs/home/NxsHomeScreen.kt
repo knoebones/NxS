@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -96,6 +97,9 @@ fun NxsHomeScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
+    // Opening a title uses its IMDb id when it has been looked up already (see prefetchIds).
+    val openTitle: (NxsTitle) -> Unit = { onOpenTitle(viewModel.withIds(it)) }
+    val playTitle: (NxsTitle) -> Unit = { onPlayTitle(viewModel.withIds(it)) }
 
     // Tell the start-up screen Home is ready (once its rows load, or after 4 seconds at most),
     // otherwise the start-up splash stays up.
@@ -134,6 +138,11 @@ fun NxsHomeScreen(
     // Left / Right on its buttons (it never moves on by itself).
     var focused by remember { mutableStateOf<NxsTitle?>(null) }
     var heroIndex by rememberSaveable { mutableIntStateOf(0) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Set once you've moved down into the rows (kept when you come back from a title).
+    var enteredRows by rememberSaveable { mutableStateOf(false) }
+    val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var startFocusDone by rememberSaveable { mutableStateOf(false) }
     val hero = focused ?: state.hero.getOrNull(heroIndex)
 
     val topTenKeys = remember(state.topTen) { state.topTen.map { it.key }.toSet() }
@@ -147,8 +156,26 @@ fun NxsHomeScreen(
         val trailer by androidx.compose.runtime.produceState<com.nuvio.tv.data.trailer.TrailerPlaybackSource?>(null, hero?.key) {
             value = null
             val title = hero ?: return@produceState
-            delay(1800)
+            // A short rest on the title first, so moving along a row doesn't start (and stop)
+            // a trailer for every card passed. Already-found trailers start sooner.
+            delay(if (viewModel.cachedTrailer(title) != null) 600 else 900)
+            viewModel.prefetchIds(title)
             value = viewModel.trailerFor(title)
+        }
+        // Rows are filled in as they arrive. A list keeps the row you're looking at in place
+        // when rows appear above it, which made Home open scrolled down; until you move into
+        // the rows yourself it stays at the top.
+        val rowCount = (if (continueWatching.isNotEmpty()) 1 else 0) +
+            (if (state.services.isNotEmpty()) 1 else 0) + (if (state.topTen.isNotEmpty()) 1 else 0) + state.rows.size
+        LaunchedEffect(rowCount) {
+            if (!enteredRows) runCatching { listState.scrollToItem(0) }
+        }
+        // Start on the hero's Play button, like Netflix.
+        LaunchedEffect(hero != null) {
+            if (hero != null && !startFocusDone) {
+                delay(150)
+                if (runCatching { playFocus.requestFocus() }.getOrDefault(false)) startFocusDone = true
+            }
         }
         val logo by androidx.compose.runtime.produceState<String?>(null, hero?.key) {
             value = null
@@ -168,8 +195,9 @@ fun NxsHomeScreen(
                 onRetry = { viewModel.refresh() },
                 pages = if (focused == null) state.hero.size else 0,
                 page = heroIndex,
-                onPlay = { hero?.let(onPlayTitle) },
-                onInfo = { hero?.let(onOpenTitle) },
+                onPlay = { hero?.let(playTitle) },
+                onInfo = { hero?.let(openTitle) },
+                playFocus = playFocus,
                 onAddKey = { askKey = true },
                 onPrev = { if (state.hero.isNotEmpty()) heroIndex = (heroIndex - 1 + state.hero.size) % state.hero.size },
                 onNext = { if (state.hero.isNotEmpty()) heroIndex = (heroIndex + 1) % state.hero.size },
@@ -179,7 +207,11 @@ fun NxsHomeScreen(
                 }
             )
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .onFocusChanged { if (it.hasFocus && startFocusDone) enteredRows = true },
                 contentPadding = PaddingValues(top = NxsSpace.xs, bottom = NxsSpace.xxl),
                 verticalArrangement = Arrangement.spacedBy(NxsSpace.lg)
             ) {
@@ -213,7 +245,7 @@ fun NxsHomeScreen(
                                         maxLines = 1
                                     )
                                     Spacer(Modifier.width(4.dp))
-                                    NxsTitleCard(title, state.badges[title.key], { onOpenTitle(title) }, { focused = title })
+                                    NxsTitleCard(title, state.badges[title.key], { openTitle(title) }, { focused = title })
                                 }
                             }
                         }
@@ -221,7 +253,7 @@ fun NxsHomeScreen(
                 }
                 state.rows.forEach { row ->
                     item(key = "row:${row.title}") {
-                        TitleRow(row, state.badges, onOpenTitle, topTenKeys) { focused = it }
+                        TitleRow(row, state.badges, openTitle, topTenKeys) { focused = it }
                     }
                 }
                 item(key = "credit") {
@@ -303,6 +335,7 @@ private fun HeroInfo(
     page: Int,
     onPlay: () -> Unit,
     onInfo: () -> Unit,
+    playFocus: androidx.compose.ui.focus.FocusRequester,
     onAddKey: () -> Unit,
     onPrev: () -> Unit,
     onNext: () -> Unit,
@@ -398,7 +431,9 @@ private fun HeroInfo(
         ) {
             NxsButton(
                 "Play", onClick = onPlay, style = NxsButtonStyle.Primary, icon = Icons.Rounded.PlayArrow,
-                modifier = Modifier.onFocusChanged { playFocused = it.isFocused }
+                modifier = Modifier
+                    .focusRequester(playFocus)
+                    .onFocusChanged { playFocused = it.isFocused }
             )
             NxsButton(
                 "More info", onClick = onInfo, icon = Icons.Outlined.Info,

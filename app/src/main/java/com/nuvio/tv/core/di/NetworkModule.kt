@@ -103,6 +103,9 @@ object NetworkModule {
         return OkHttpClient.Builder()
             .dns(IPv4FirstDns())
             .socketFactory(NoDelaySocketFactory)
+            // NxS: OkHttp allows only 5 requests at once to one server by default, so an add-on
+            // with many catalogs (or TMDB) loaded in slow batches. Allow more at once.
+            .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 96; maxRequestsPerHost = 12 })
             // Keep separate from the old trust-all cache. Cached responses bypass a new TLS handshake.
             .cache(Cache(File(context.cacheDir, "http_cache_v2"), 50L * 1024 * 1024)) // 50 MB disk cache
             .connectTimeout(30, TimeUnit.SECONDS)

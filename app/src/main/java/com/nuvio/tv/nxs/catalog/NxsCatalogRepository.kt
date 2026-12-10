@@ -33,7 +33,9 @@ data class NxsTitle(
     val genres: List<String>,
     val popularity: Double,
     /** Release or first-air date, "YYYY-MM-DD". */
-    val released: String? = null
+    val released: String? = null,
+    /** IMDb id once looked up (opens details faster; add-ons know it best). */
+    val imdbId: String? = null
 ) {
     /** Out in the last 45 days. */
     val isNew: Boolean
@@ -43,7 +45,7 @@ data class NxsTitle(
     /** Unique across movies and shows. */
     val key: String get() = (if (isMovie) "movie:" else "tv:") + tmdbId
     /** What the details page opens. */
-    val detailId: String get() = "tmdb:$tmdbId"
+    val detailId: String get() = imdbId ?: "tmdb:$tmdbId"
     val detailType: String get() = if (isMovie) "movie" else "series"
 }
 
@@ -78,8 +80,33 @@ data class NxsRow(val title: String, val note: String? = null, val items: List<N
  */
 @Singleton
 class NxsCatalogRepository @Inject constructor(
-    private val tmdbApi: TmdbApi
+    okHttpClient: okhttp3.OkHttpClient,
+    moshi: com.squareup.moshi.Moshi,
+    @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context
 ) {
+    /**
+     * NxS's own lane to TMDB. Home asks TMDB for a lot (artwork and services for every card); on
+     * the app's shared connection that queued up in front of the details page, trailers and
+     * everything else that uses TMDB, which is why opening a title was slow. With its own lane
+     * those never wait behind Home.
+     */
+    private val tmdbApi: TmdbApi = retrofit2.Retrofit.Builder()
+        .baseUrl("https://api.themoviedb.org/3/")
+        .client(
+            okHttpClient.newBuilder()
+                .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 16; maxRequestsPerHost = 8 })
+                .build()
+        )
+        .addConverterFactory(retrofit2.converter.moshi.MoshiConverterFactory.create(moshi))
+        .build()
+        .create(TmdbApi::class.java)
+
+    private val disk = NxsDiskCache(context)
+
+    /** What Home showed last time, to open straight onto. */
+    fun readHomeSnapshot(): NxsHomeSnapshot? = disk.readHome()
+    fun writeHomeSnapshot(snapshot: NxsHomeSnapshot) = disk.writeHome(snapshot)
+
     /** The services NxS offers, in tile order. Names are matched against TMDB's list. */
     private data class ServiceSpec(
         val key: String,
@@ -204,6 +231,7 @@ class NxsCatalogRepository @Inject constructor(
      */
     suspend fun titleArt(title: NxsTitle): NxsTitleArt {
         artCache[title.key]?.let { return it }
+        disk.readArt(title.key)?.let { artCache[title.key] = it; return it }
         val images = artLimit.withPermit {
             runCatching {
                 kotlinx.coroutines.withTimeout(10_000) {
@@ -218,6 +246,7 @@ class NxsCatalogRepository @Inject constructor(
             titledBackdropUrl = titled?.filePath?.let { "$IMG/w780$it" }
         )
         artCache[title.key] = art
+        disk.writeArt(title.key, art)
         return art
     }
 
@@ -228,7 +257,7 @@ class NxsCatalogRepository @Inject constructor(
     /** Which of NxS's services [title] streams on in this country (subscription), or null. */
     suspend fun serviceFor(title: NxsTitle): NxsService? {
         val all = services()
-        val known = badgeCache[title.key]
+        val known = badgeCache[title.key] ?: disk.readBadge(title.key)?.also { badgeCache[title.key] = it }
         if (known != null) return all.firstOrNull { it.key == known }
         val providerIds = badgeLimit.withPermit {
             runCatching {
@@ -238,6 +267,7 @@ class NxsCatalogRepository @Inject constructor(
         } ?: return null
         val match = all.firstOrNull { service -> service.providerIds.any { it in providerIds } }
         badgeCache[title.key] = match?.key ?: ""
+        disk.writeBadge(title.key, match?.key ?: "")
         return match
     }
 

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
@@ -101,6 +102,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -136,8 +138,32 @@ internal data class SettingsSectionSpec(
     val title: String,
     val icon: ImageVector? = null,
     @param:RawRes val rawIconRes: Int? = null,
-    val destination: SettingsSectionDestination
+    val destination: SettingsSectionDestination,
+    /** NxS: the colour of the rounded tile behind the icon (like Apple TV's settings). */
+    val tileColor: Long = nxsTileColor(category)
 )
+
+/** Apple-style coloured icon tiles, one colour per kind of setting. */
+internal fun nxsTileColor(category: SettingsCategory): Long = when (category) {
+    SettingsCategory.SEARCH -> 0xFF5B6170
+    SettingsCategory.CONTENT_DISCOVERY -> 0xFF8E5CF7
+    SettingsCategory.INTEGRATION -> 0xFF5B5FEF
+    SettingsCategory.TRACKING -> 0xFFE5373B
+    SettingsCategory.SHARING, SettingsCategory.PROFILES, SettingsCategory.ACCOUNT -> 0xFF2F7CF6
+    SettingsCategory.WATCH_PARTY -> 0xFFF2994A
+    SettingsCategory.PLAYBACK -> 0xFF2DB867
+    SettingsCategory.REMOTE_BUTTONS -> 0xFF6B7280
+    SettingsCategory.LIVE_TV -> 0xFFE5484D
+    SettingsCategory.ON_DEMAND -> 0xFFF08C2E
+    SettingsCategory.SPORTS -> 0xFF1FA67A
+    SettingsCategory.CALENDAR -> 0xFFEF5A3C
+    SettingsCategory.VPN -> 0xFF1E88E5
+    SettingsCategory.SIDE_MENU -> 0xFF6366F1
+    SettingsCategory.APPEARANCE -> 0xFFE0559B
+    SettingsCategory.LAYOUT -> 0xFF8B93A1
+    SettingsCategory.ADVANCED, SettingsCategory.DEBUG, SettingsCategory.EXPERIENCE -> 0xFF6B7280
+    SettingsCategory.ABOUT -> 0xFF8B93A1
+}
 
 private const val SETTINGS_DETAIL_FOCUS_DELAY_MS = 120L
 // The rail gets the same treatment as the options pane: bring the item into view, then keep
@@ -173,15 +199,15 @@ private fun settingsSectionSpec(category: SettingsCategory): SettingsSectionSpec
     SettingsCategory.SEARCH -> SettingsSectionSpec(category, stringResource(R.string.main_settings_search_title), Icons.Default.Search, destination = SettingsSectionDestination.Inline)
     SettingsCategory.ACCOUNT -> SettingsSectionSpec(category, stringResource(R.string.settings_account), Icons.Default.Person, destination = SettingsSectionDestination.Inline)
     SettingsCategory.PROFILES -> SettingsSectionSpec(category, stringResource(R.string.settings_profiles), Icons.Default.People, destination = SettingsSectionDestination.Inline)
-    SettingsCategory.SHARING -> SettingsSectionSpec(category, stringResource(R.string.settings_sharing_title), Icons.Default.People, destination = SettingsSectionDestination.Inline)
+    SettingsCategory.SHARING -> SettingsSectionSpec(category, "Profiles & Backup", Icons.Default.People, destination = SettingsSectionDestination.Inline)
     SettingsCategory.WATCH_PARTY -> SettingsSectionSpec(category, stringResource(R.string.party_title), Icons.Rounded.Groups, destination = SettingsSectionDestination.Inline)
     SettingsCategory.APPEARANCE -> SettingsSectionSpec(category, stringResource(R.string.appearance_title), Icons.Default.Palette, destination = SettingsSectionDestination.Inline)
     SettingsCategory.LAYOUT -> SettingsSectionSpec(category, stringResource(R.string.settings_layout), Icons.Default.GridView, destination = SettingsSectionDestination.Inline)
-    SettingsCategory.CONTENT_DISCOVERY -> SettingsSectionSpec(category, stringResource(R.string.settings_content_discovery), Icons.Default.Explore, destination = SettingsSectionDestination.Inline)
+    SettingsCategory.CONTENT_DISCOVERY -> SettingsSectionSpec(category, "Add-ons & Sources", Icons.Default.Extension, destination = SettingsSectionDestination.Inline)
     SettingsCategory.PLAYBACK -> SettingsSectionSpec(category, stringResource(R.string.settings_playback), Icons.Rounded.PlayArrow, destination = SettingsSectionDestination.Inline)
-    SettingsCategory.INTEGRATION -> SettingsSectionSpec(category, stringResource(R.string.settings_integration), Icons.Default.Link, destination = SettingsSectionDestination.Inline)
-    SettingsCategory.TRACKING -> SettingsSectionSpec(category, stringResource(R.string.settings_tracking_title), Icons.Default.Sync, destination = SettingsSectionDestination.Inline)
-    SettingsCategory.VPN -> SettingsSectionSpec(category, stringResource(com.nuvio.vpn.android.R.string.vpn_profiles_title), Icons.Default.Shield, destination = SettingsSectionDestination.Inline)
+    SettingsCategory.INTEGRATION -> SettingsSectionSpec(category, "Connected Services", Icons.Default.Link, destination = SettingsSectionDestination.Inline)
+    SettingsCategory.TRACKING -> SettingsSectionSpec(category, "Trakt & History", Icons.Default.Sync, destination = SettingsSectionDestination.Inline)
+    SettingsCategory.VPN -> SettingsSectionSpec(category, "VPN", Icons.Default.Shield, destination = SettingsSectionDestination.Inline)
     SettingsCategory.ADVANCED -> SettingsSectionSpec(category, stringResource(R.string.settings_advanced), Icons.Default.Build, destination = SettingsSectionDestination.Inline)
     SettingsCategory.ABOUT -> SettingsSectionSpec(category, stringResource(R.string.about_title), Icons.Default.Info, destination = SettingsSectionDestination.Inline)
     SettingsCategory.DEBUG -> SettingsSectionSpec(category, stringResource(R.string.settings_debug), Icons.Default.BugReport, destination = SettingsSectionDestination.Inline)
@@ -189,7 +215,7 @@ private fun settingsSectionSpec(category: SettingsCategory): SettingsSectionSpec
     SettingsCategory.LIVE_TV -> SettingsSectionSpec(category, stringResource(R.string.iptv_settings_live_tv), Icons.Default.LiveTv, destination = SettingsSectionDestination.Inline)
     SettingsCategory.ON_DEMAND -> SettingsSectionSpec(category, stringResource(R.string.iptv_settings_on_demand), Icons.Default.Movie, destination = SettingsSectionDestination.Inline)
     SettingsCategory.SPORTS -> SettingsSectionSpec(category, "Sports", Icons.Default.EmojiEvents, destination = SettingsSectionDestination.Inline)
-    SettingsCategory.SIDE_MENU -> SettingsSectionSpec(category, "Menu & Features", Icons.Default.Menu, destination = SettingsSectionDestination.Inline)
+    SettingsCategory.SIDE_MENU -> SettingsSectionSpec(category, "Tabs & Features", Icons.Default.Menu, destination = SettingsSectionDestination.Inline)
     SettingsCategory.CALENDAR -> SettingsSectionSpec(category, "Calendar", Icons.Default.DateRange, destination = SettingsSectionDestination.Inline)
     SettingsCategory.REMOTE_BUTTONS -> SettingsSectionSpec(category, stringResource(R.string.remote_buttons_title), Icons.Default.SettingsRemote, destination = SettingsSectionDestination.Inline)
     SettingsCategory.EXPERIENCE -> SettingsSectionSpec(category, stringResource(R.string.settings_experience), Icons.Default.Tune, destination = SettingsSectionDestination.Inline)
@@ -234,12 +260,15 @@ fun SettingsScreen(
 
     val isEssentialMode = loadedExperienceMode == ExperienceMode.ESSENTIAL
 
-    val visibleCategories = remember(isPrimaryProfileActive, isEssentialMode, isWatchPartyAvailable) {
+    val nxsContext = androidx.compose.ui.platform.LocalContext.current
+    val showClassic by remember(nxsContext) { NxsClassicSettings.flow(nxsContext) }.collectAsStateWithLifecycle()
+    val visibleCategories = remember(isPrimaryProfileActive, isEssentialMode, isWatchPartyAvailable, showClassic) {
         visibleSettingsCategories(
             isPrimaryProfile = isPrimaryProfileActive,
             isEssentialMode = isEssentialMode,
             isDebugBuild = BuildConfig.IS_DEBUG_BUILD,
-            isWatchPartyAvailable = isWatchPartyAvailable
+            isWatchPartyAvailable = isWatchPartyAvailable,
+            showClassic = showClassic == true
         )
     }
     val visibleSections = visibleCategories.map { category -> settingsSectionSpec(category) }
@@ -800,10 +829,16 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
             ) {
+                Column(
+                    modifier = Modifier
+                        .width(270.dp)
+                        .fillMaxHeight()
+                ) {
+                NxsSettingsRailHeader()
                 Box(
                     modifier = Modifier
-                        .width(250.dp)
-                        .fillMaxHeight()
+                        .fillMaxWidth()
+                        .weight(1f)
                 ) {
                     LazyColumn(
                         state = railListState,
@@ -888,6 +923,7 @@ fun SettingsScreen(
                                     title = section.title,
                                     icon = section.icon,
                                     rawIconRes = section.rawIconRes,
+                                    tileColor = androidx.compose.ui.graphics.Color(section.tileColor),
                                     isSelected = selectedCategory == section.category,
                                     focusRequester = railFocusRequesters[section.category],
                                     onClick = { onSectionClick(section) },
@@ -899,6 +935,7 @@ fun SettingsScreen(
                         }
                     }
                     SettingsVerticalScrollIndicators(state = railListState)
+                }
                 }
 
                 Box(
@@ -1442,3 +1479,34 @@ private fun Key.isDirection(): Boolean =
         this == Key.DirectionDown ||
         this == Key.DirectionLeft ||
         this == Key.DirectionRight
+
+/** The top of the settings list: NxS's mark and the page title, like Apple TV's settings. */
+@Composable
+private fun NxsSettingsRailHeader() {
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier.padding(start = 6.dp, top = 4.dp, bottom = 18.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(R.drawable.nxs_logo_mark),
+            contentDescription = null,
+            modifier = Modifier.size(30.dp)
+        )
+        androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
+        Column {
+            androidx.tv.material3.Text(
+                text = "Settings",
+                style = androidx.tv.material3.MaterialTheme.typography.headlineSmall.copy(
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    fontSize = 26.sp
+                ),
+                color = NuvioTheme.colors.TextPrimary
+            )
+            androidx.tv.material3.Text(
+                text = "NxS " + BuildConfig.VERSION_NAME,
+                style = androidx.tv.material3.MaterialTheme.typography.bodySmall,
+                color = NuvioTheme.colors.TextTertiary
+            )
+        }
+    }
+}
