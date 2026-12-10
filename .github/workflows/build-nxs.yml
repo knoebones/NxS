@@ -2,6 +2,7 @@
 # from the same Downloader address:
 #   github.com/knoebones/NxS/releases/latest/download/NxS.apk
 # Runs on every push to dev (except docs-only changes), or by hand from the Actions tab.
+# (A push that changes no files, like an empty commit, does not start a build.)
 name: Build NxS
 
 on:
