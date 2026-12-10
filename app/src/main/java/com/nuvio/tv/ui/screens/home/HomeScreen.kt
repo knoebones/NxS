@@ -109,6 +109,31 @@ fun HomeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    // NxS: first-run setup, ask for the person's own TMDB key once.
+    run {
+        val nxsContext = androidx.compose.ui.platform.LocalContext.current
+        var askTmdbKey by androidx.compose.runtime.saveable.rememberSaveable {
+            androidx.compose.runtime.mutableStateOf(
+                com.nuvio.tv.core.tmdb.TmdbKey.value.isBlank() &&
+                    !com.nuvio.tv.core.tmdb.TmdbKey.promptShown(nxsContext)
+            )
+        }
+        if (askTmdbKey) {
+            com.nuvio.tv.ui.screens.settings.NxsTmdbKeyDialog(
+                currentValue = "",
+                welcome = true,
+                onSave = {
+                    com.nuvio.tv.core.tmdb.TmdbKey.markPromptShown(nxsContext)
+                    askTmdbKey = false
+                },
+                onDismiss = {
+                    com.nuvio.tv.core.tmdb.TmdbKey.markPromptShown(nxsContext)
+                    askTmdbKey = false
+                }
+            )
+        }
+    }
+
     // Home was the only major screen without a lifecycle observer, so nothing ever told it to
     // look at its catalogs again.
     val lifecycleOwner = LocalLifecycleOwner.current

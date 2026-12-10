@@ -194,8 +194,8 @@ android {
         buildConfigField("String", "SENTRY_DSN", buildConfigString(sentryDsn))
 
         // In-app updater (GitHub Releases)
-        buildConfigField("String", "GITHUB_OWNER", "\"homelessbrian\"")
-        buildConfigField("String", "GITHUB_REPO", "\"NuvioPlusIPTV\"")
+        buildConfigField("String", "GITHUB_OWNER", "\"knoebones\"")
+        buildConfigField("String", "GITHUB_REPO", "\"NxS\"")
     }
 
     flavorDimensions += "distribution"
@@ -412,6 +412,13 @@ android.defaultConfig.versionCode = (android.defaultConfig.versionCode ?: 1) * 1
     android.defaultConfig.versionName = it
 }
 
+// NxS: its own version numbers (-PnxsBuildNumber from the build workflow's run number), so every
+// NxS build is newer than the last no matter which Nuvio version it is built on.
+(findProperty("nxsBuildNumber") as String?)?.toIntOrNull()?.let { n ->
+    android.defaultConfig.versionCode = 300_000_000 + n
+    android.defaultConfig.versionName = "0.1.$n"
+}
+
 // Test builds (-PlivetvTestBuild=true) are their own app ("Nuvio + IPTV Test") on their own update track.
 // Version code: 200000000 + minutes since 2026, so every new test build is newer than the last.
 // Version name: "1.1.0-test.<minutes>+beta.9" (the Nuvio base after the "+"), which the updater compares
@@ -446,7 +453,7 @@ if (livetvIsTestBuild) {
 androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->
         val isPlaystore = variant.productFlavors.any { it.second == "playstore" }
-        variant.applicationId.set(if (isPlaystore) "com.nuvio.appdebug" else "com.nuvio.livetv")
+        variant.applicationId.set(if (isPlaystore) "com.nuvio.appdebug" else "tv.nxs.app.debug")
     }
     // Live TV fork: release builds get their own app ID too, so they install next to official
     // Nuvio and update the fork's earlier builds in place.
@@ -455,7 +462,8 @@ androidComponents {
         // Test builds (-PlivetvTestBuild=true) get their own ID, so they install next to the
         // real app instead of replacing it.
         val testBuild = (findProperty("livetvTestBuild") as String?)?.toBoolean() == true
-        if (!isPlaystore) variant.applicationId.set(if (testBuild) "com.nuvio.livetv.test" else "com.nuvio.livetv")
+        // NxS: its own app ID, so it installs next to Nuvio and Nuvio + IPTV.
+        if (!isPlaystore) variant.applicationId.set(if (testBuild) "tv.nxs.app.test" else "tv.nxs.app")
     }
     // Only the full flavor ships the in-app updater.
     onVariants(selector().withFlavor("distribution" to "full")) { variant ->
