@@ -103,9 +103,11 @@ jobs:
       - name: Build APK
         run: |
           chmod +x gradlew
+          set -o pipefail
           ./gradlew :app:assembleFullRelease --parallel --build-cache \
             -PnxsBuildNumber=${{ github.run_number }} \
-            -x lintVitalAnalyzeFullRelease -x lintVitalReportFullRelease -x lintVitalFullRelease
+            -x lintVitalAnalyzeFullRelease -x lintVitalReportFullRelease -x lintVitalFullRelease \
+            2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Collect APK
         run: |
@@ -143,3 +145,17 @@ jobs:
         run: |
           gh release list --repo "${{ github.repository }}" --limit 100 --json tagName --jq '.[10:][].tagName' |
             while read -r tag; do gh release delete "$tag" --repo "${{ github.repository }}" --yes --cleanup-tag || true; done
+
+      # When the build fails, its errors are saved as a "build-log" release (a pre-release, so it is
+      # never offered as an update), where they can be read without opening the Actions logs.
+      - name: Save the build errors
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          log="$RUNNER_TEMP/build.log"
+          [ -f "$log" ] || echo "The build stopped before compiling (see the Actions log)." > "$log"
+          { echo "Run ${{ github.run_number }} at ${{ github.sha }}"; echo; grep -nE "^e: |error:|FAILURE|What went wrong" -A3 "$log" | head -300; echo; echo "--- last lines ---"; tail -150 "$log"; } > build-errors.txt
+          gh release delete build-log --repo "${{ github.repository }}" --yes --cleanup-tag || true
+          gh release create build-log build-errors.txt --repo "${{ github.repository }}" \
+            --title "Last failed build (run ${{ github.run_number }})" --notes "Errors from the last failed build." --prerelease --latest=false
