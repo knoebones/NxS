@@ -104,7 +104,8 @@ fun NuvioTheme(
         LocalNuvioTextStyles provides textStyles,
         LocalAppTheme provides appTheme,
         LocalThemePalette provides palette,
-        LocalSettingsUiStyle provides settingsUiStyle,
+        // NxS has one settings look (the flat style, restyled to match Home).
+        LocalSettingsUiStyle provides SettingsUiStyle.ZEN,
         LocalNuvioFocusRingStyle provides focusRingStyle
     ) {
         MaterialTheme(

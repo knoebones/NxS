@@ -141,19 +141,8 @@ class NxsCatalogRepository @Inject constructor(
         // rental store, which has no subscription titles, so it can't add wrong ones.
         fun norm(name: String?) = name.orEmpty().lowercase(Locale.US).replace("+", " plus ")
             .replace(Regex("\\s+"), " ").trim()
-        val wordmarks: Map<String, String?> = coroutineScope {
-            specs.map { spec ->
-                async {
-                    spec.key to spec.networkId?.let { id ->
-                        runCatching {
-                            kotlinx.coroutines.withTimeout(10_000) { tmdbApi.getNetworkDetails(id, key) }.body()?.logoPath
-                        }.getOrNull()
-                            // TMDB also serves .svg logos as .png at the same path.
-                            ?.let { "$IMG/w500" + it.replace(".svg", ".png") }
-                    }
-                }
-            }.awaitAll().toMap()
-        }
+        // Tiles are drawn by NxS (or use the installed app's own banner), so no logo lookups.
+        val wordmarks: Map<String, String?> = emptyMap()
         val resolved = specs.map { spec ->
             val matches = known.filter { p ->
                 val n = norm(p.providerName)

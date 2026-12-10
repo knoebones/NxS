@@ -52,6 +52,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings as NxsSettingsIcon
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -3167,9 +3168,11 @@ private fun NxsTopNavScaffold(
                 // The tabs sit together in one glass bar in the middle, like Prime Video.
                 Row(
                     modifier = Modifier
-                        .background(Color(0x8C1A1D26), androidx.compose.foundation.shape.RoundedCornerShape(50))
-                        .padding(horizontal = 8.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .background(Color(0xA6181A20), androidx.compose.foundation.shape.RoundedCornerShape(50))
+                        .border(1.dp, Color(0x1FFFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(50))
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     tabs.filter { !it.pinnedBottom }.forEach { item ->
                         key(item.route) {
@@ -3182,7 +3185,8 @@ private fun NxsTopNavScaffold(
                                     navigateToDrawerRoute(navController, currentRoute, item.route)
                                 },
                                 modifier = Modifier.focusRequester(requesters.getValue(item.route)),
-                                large = true
+                                large = true,
+                                onGlass = true
                             )
                         }
                     }
@@ -3190,19 +3194,28 @@ private fun NxsTopNavScaffold(
                 Spacer(Modifier.weight(1f))
                 tabs.filter { it.pinnedBottom }.forEach { item ->
                     key(item.route) {
-                        com.nuvio.tv.nxs.design.NxsPill(
-                            text = item.label,
-                            selected = selectedDrawerRoute == item.route,
-                            onClick = {
-                                keyboardController?.hide()
-                                onNavigate(item.route)
-                                navigateToDrawerRoute(navController, currentRoute, item.route)
-                            },
-                            modifier = Modifier.focusRequester(requesters.getValue(item.route)),
-                            large = true
-                        )
+                        Box(
+                            Modifier
+                                .background(Color(0xA6181A20), androidx.compose.foundation.shape.RoundedCornerShape(50))
+                                .border(1.dp, Color(0x1FFFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(50))
+                                .padding(6.dp)
+                        ) {
+                            com.nuvio.tv.nxs.design.NxsPill(
+                                text = item.label,
+                                selected = selectedDrawerRoute == item.route,
+                                onClick = {
+                                    keyboardController?.hide()
+                                    onNavigate(item.route)
+                                    navigateToDrawerRoute(navController, currentRoute, item.route)
+                                },
+                                modifier = Modifier.focusRequester(requesters.getValue(item.route)),
+                                icon = Icons.Rounded.NxsSettingsIcon.takeIf { item.route == Screen.Settings.route },
+                                large = true,
+                                onGlass = true
+                            )
+                        }
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(14.dp))
                 }
                 if (showProfileSelector && activeProfileName.isNotEmpty()) {
                     androidx.tv.material3.Surface(

@@ -802,7 +802,7 @@ fun SettingsScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .width(220.dp)
+                        .width(250.dp)
                         .fillMaxHeight()
                 ) {
                     LazyColumn(
@@ -858,7 +858,7 @@ fun SettingsScreen(
                                     false
                                 }
                             },
-                        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
+                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top)
                     ) {
                         itemsIndexed(
                             items = visibleSections,

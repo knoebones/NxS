@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -131,8 +132,22 @@ fun NxsServiceScreen(
                                 modifier = Modifier.height(52.dp).width(260.dp)
                             )
                             Spacer(Modifier.height(6.dp))
+                        } else if (service != null) {
+                            // The service's name set in its own colours, as on its Home tile.
+                            val brand = tileStyle(service)
+                            NxsText(
+                                brand.text,
+                                NxsType.screenTitle.copy(
+                                    fontSize = (brand.size * 1.6f).sp,
+                                    lineHeight = (brand.size * 1.6f + 6).sp,
+                                    fontWeight = brand.weight,
+                                    letterSpacing = brand.spacing.sp
+                                ),
+                                color = brand.textColor,
+                                maxLines = 1
+                            )
                         } else {
-                            NxsText(service?.name ?: "", NxsType.screenTitle, maxLines = 1)
+                            NxsText("", NxsType.screenTitle, maxLines = 1)
                         }
                         NxsText(
                             when {

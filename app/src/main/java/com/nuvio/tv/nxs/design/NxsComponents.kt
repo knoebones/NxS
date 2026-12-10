@@ -174,14 +174,20 @@ fun NxsPill(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     /** Bigger, for the main tabs across the top. */
-    large: Boolean = false
+    large: Boolean = false,
+    /** Sits in the glass tab bar: no fill of its own until it is focused or selected. */
+    onGlass: Boolean = false
 ) {
     Surface(
         onClick = onClick,
         modifier = modifier.height(if (large) 34.dp else NxsSize.pillHeight),
         shape = ClickableSurfaceDefaults.shape(NxsShapes.pill),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) NxsColors.Focus else NxsColors.Chip,
+            containerColor = when {
+                selected -> NxsColors.Focus
+                onGlass -> Color.Transparent
+                else -> NxsColors.Chip
+            },
             contentColor = if (selected) NxsColors.TextOnLight else NxsColors.TextPrimary,
             // Focus keeps the selected look and adds a ring, so "selected" and "where I am"
             // never look the same.

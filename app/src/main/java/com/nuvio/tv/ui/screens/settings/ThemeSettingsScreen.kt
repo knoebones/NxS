@@ -262,7 +262,8 @@ fun ThemeSettingsContent(
                 }
             }
 
-            SettingsGroupCard(
+            // NxS has one settings look, so the old style choice is hidden.
+            if (NXS_SHOW_SETTINGS_STYLE_PICKER) SettingsGroupCard(
                 modifier = Modifier.fillMaxWidth(),
                 title = stringResource(R.string.appearance_settings_style),
                 subtitle = stringResource(R.string.appearance_settings_style_subtitle)
@@ -608,3 +609,5 @@ private fun AppTheme.localizedName(): String = when (this) {
     AppTheme.ROSE -> stringResource(R.string.theme_color_rose)
     AppTheme.WHITE -> stringResource(R.string.theme_color_white)
 }
+
+private const val NXS_SHOW_SETTINGS_STYLE_PICKER = false

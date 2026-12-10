@@ -130,17 +130,10 @@ fun NxsHomeScreen(
         )
     }
 
-    // The hero shows the focused title; with nothing focused it turns through today's picks.
+    // The hero shows the focused title; otherwise today's pick, which only changes when you press
+    // Left / Right on its buttons (it never moves on by itself).
     var focused by remember { mutableStateOf<NxsTitle?>(null) }
-    var heroIndex by remember { mutableIntStateOf(0) }
-    var heroButtonsFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(state.hero.size, focused, heroButtonsFocused) {
-        // Turns on its own only while you're not on the hero's buttons (there, Left / Right do it).
-        while (focused == null && !heroButtonsFocused && state.hero.size > 1) {
-            delay(9000)
-            heroIndex = (heroIndex + 1) % state.hero.size
-        }
-    }
+    var heroIndex by rememberSaveable { mutableIntStateOf(0) }
     val hero = focused ?: state.hero.getOrNull(heroIndex)
 
     val topTenKeys = remember(state.topTen) { state.topTen.map { it.key }.toSet() }
@@ -181,7 +174,6 @@ fun NxsHomeScreen(
                 onPrev = { if (state.hero.isNotEmpty()) heroIndex = (heroIndex - 1 + state.hero.size) % state.hero.size },
                 onNext = { if (state.hero.isNotEmpty()) heroIndex = (heroIndex + 1) % state.hero.size },
                 onButtonsFocus = { has ->
-                    heroButtonsFocused = has
                     // Back on the hero: it shows today's picks again, not the last card.
                     if (has) focused = null
                 }
@@ -217,7 +209,7 @@ fun NxsHomeScreen(
                                     NxsText(
                                         "${index + 1}",
                                         NxsType.hero.copy(fontSize = 84.sp, lineHeight = 84.sp, fontWeight = FontWeight.Black),
-                                        color = NxsColors.Control,
+                                        color = Color(0xFF4A4E57),
                                         maxLines = 1
                                     )
                                     Spacer(Modifier.width(4.dp))
@@ -281,7 +273,10 @@ private fun HeroBackdrop(hero: NxsTitle?, trailer: com.nuvio.tv.data.trailer.Tra
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        0f to NxsColors.Canvas, 0.35f to NxsColors.Canvas.copy(alpha = 0.85f), 0.7f to Color.Transparent
+                        0f to NxsColors.Canvas,
+                        0.28f to NxsColors.Canvas.copy(alpha = 0.92f),
+                        0.5f to NxsColors.Canvas.copy(alpha = 0.55f),
+                        0.75f to Color.Transparent
                     )
                 )
         )
@@ -493,37 +488,70 @@ internal fun NxsTitleCard(
     val art by androidx.compose.runtime.produceState<com.nuvio.tv.nxs.catalog.NxsTitleArt?>(null, title.key) {
         value = loadArt?.invoke(title)
     }
+    // Every card gets a finished title treatment: key art with the title on it when TMDB has
+    // that; otherwise the picture with the title's logo over a soft shade (like Netflix); the
+    // name in text only when there's no logo either.
     val titled = art?.titledBackdropUrl
+    val picture = titled ?: title.backdropUrl ?: title.heroUrl
+    val logo = if (titled == null) art?.logoUrl else null
+    var logoFailed by remember(logo) { mutableStateOf(false) }
     NxsCard(
         onClick = onClick,
         width = width,
         height = height,
         onFocus = { if (it) onFocused() },
         background = {
-            AsyncImage(
-                model = titled ?: title.backdropUrl,
-                contentDescription = title.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (picture != null) {
+                AsyncImage(
+                    model = picture,
+                    contentDescription = title.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Brush.linearGradient(listOf(NxsColors.Surface2, NxsColors.Surface1)))
+                )
+            }
             if (titled == null) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color(0xE6000000)))
+                        .background(
+                            Brush.verticalGradient(
+                                0.35f to Color.Transparent, 1f to Color(0xD9000000)
+                            )
+                        )
                 )
             }
         }
     ) {
         if (titled == null) {
-            NxsText(
-                title.title,
-                NxsType.cardTitle,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 10.dp, end = 34.dp, bottom = 8.dp),
-                maxLines = 1
-            )
+            if (logo != null && !logoFailed) {
+                AsyncImage(
+                    model = logo,
+                    contentDescription = title.title,
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.BottomStart,
+                    onError = { logoFailed = true },
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 10.dp, end = 40.dp, bottom = 9.dp)
+                        .height(34.dp)
+                        .fillMaxWidth(0.72f)
+                )
+            } else {
+                NxsText(
+                    title.title,
+                    NxsType.cardTitle.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 10.dp, end = 34.dp, bottom = 8.dp),
+                    maxLines = 2
+                )
+            }
         }
         if (tag != null) {
             Box(
@@ -549,12 +577,36 @@ internal fun NxsTitleCard(
     }
 }
 
+/** How a service's tile looks when its app isn't installed: its name set in its colours. */
+internal data class TileStyle(
+    val top: Color,
+    val bottom: Color,
+    val text: String,
+    val textColor: Color,
+    val size: Int,
+    val weight: FontWeight = FontWeight.Black,
+    val spacing: Float = 0f
+)
+
+internal fun tileStyle(service: NxsService): TileStyle = when (service.key) {
+    "netflix" -> TileStyle(Color(0xFF1C1C1C), Color(0xFF050505), "NETFLIX", Color(0xFFE50914), 25, spacing = 0.5f)
+    "hulu" -> TileStyle(Color(0xFF16181D), Color(0xFF07080A), "hulu", Color(0xFF1CE783), 36)
+    "appletv" -> TileStyle(Color(0xFF3A3A3F), Color(0xFF151517), "Apple TV", Color.White, 24, FontWeight.Bold)
+    "prime" -> TileStyle(Color(0xFF1A98FF), Color(0xFF0F6FD6), "prime video", Color.White, 23, FontWeight.ExtraBold)
+    "disney" -> TileStyle(Color(0xFF1F3F96), Color(0xFF0A1A4A), "Disney+", Color.White, 27, FontWeight.ExtraBold)
+    "max" -> TileStyle(Color(0xFF1F45FF), Color(0xFF0019A8), "max", Color.White, 36)
+    "paramount" -> TileStyle(Color(0xFF1C6BFF), Color(0xFF0039B5), "Paramount+", Color.White, 21, FontWeight.ExtraBold)
+    "peacock" -> TileStyle(Color(0xFF1C1C1C), Color(0xFF050505), "peacock", Color.White, 27, FontWeight.ExtraBold)
+    else -> TileStyle(Color(service.tileColor), Color(service.tileColor), service.name, Color.White, 22)
+}
+
 @Composable
 private fun ServiceTile(service: NxsService, onClick: () -> Unit, onFocus: () -> Unit) {
     // When the service's own app is installed, its tile is that app's TV banner (the same picture
-    // as on the Google TV home screen). Otherwise: its wordmark on a tile in its colour.
+    // as on the Google TV home screen). Otherwise its name, in its colours, fills the tile.
     val context = LocalContext.current
     val banner = remember(service.key) { installedAppBanner(context, service.key) }
+    val style = remember(service.key) { tileStyle(service) }
     NxsCard(
         onClick = onClick,
         width = 176.dp,
@@ -572,35 +624,22 @@ private fun ServiceTile(service: NxsService, onClick: () -> Unit, onFocus: () ->
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(service.tileColor), Color(service.tileColor).copy(alpha = 0.82f))
-                            )
-                        )
+                        .background(Brush.verticalGradient(listOf(style.top, style.bottom)))
                 )
             }
         }
     ) {
-        if (banner != null) {
-            // The banner is the whole tile.
-        } else if (service.wordmarkUrl != null) {
-            AsyncImage(
-                model = service.wordmarkUrl,
-                contentDescription = service.name,
-                contentScale = ContentScale.Fit,
-                colorFilter = if (service.wordmarkWhite) {
-                    androidx.compose.ui.graphics.ColorFilter.tint(Color.White)
-                } else null,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 20.dp)
-            )
-        } else {
+        if (banner == null) {
             NxsText(
-                service.name,
-                NxsType.sectionTitle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
-                modifier = Modifier.align(Alignment.Center),
+                style.text,
+                NxsType.sectionTitle.copy(
+                    fontSize = style.size.sp,
+                    lineHeight = (style.size + 4).sp,
+                    fontWeight = style.weight,
+                    letterSpacing = style.spacing.sp
+                ),
+                color = style.textColor,
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
                 maxLines = 1
             )
         }
