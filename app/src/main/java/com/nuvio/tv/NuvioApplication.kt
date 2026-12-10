@@ -110,7 +110,11 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         }
         if (process == "$packageName:wireguard_sdk") {
             // Only the WireGuard service belongs in this process.
-            super.onCreate()
+            // NxS: don't run super.onCreate() here. It is where Hilt builds and injects the whole
+            // app's services (accounts, sync, images...), which this helper process never uses.
+            // On a busy TV that start-up could outlast the 8 seconds the app waits for the
+            // WireGuard helper, so the VPN reported "The WireGuard service did not respond".
+            // Application.onCreate() itself does nothing, so skipping it is safe.
             return
         }
         // Before super.onCreate(): Hilt creates injected services there, and the budget is read once.
