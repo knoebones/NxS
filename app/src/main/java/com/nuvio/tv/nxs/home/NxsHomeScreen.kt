@@ -90,6 +90,17 @@ fun NxsHomeScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
+
+    // Tell the start-up screen Home is ready (once its rows load, or after 4 seconds at most),
+    // otherwise the start-up splash stays up.
+    val startupLoadingState = com.nuvio.tv.ui.components.LocalStartupLoadingState.current
+    LaunchedEffect(state.loading, startupLoadingState) {
+        if (!state.loading) startupLoadingState?.complete = true
+    }
+    LaunchedEffect(startupLoadingState) {
+        delay(4000)
+        startupLoadingState?.complete = true
+    }
     val continueWatching = homeState.continueWatchingItems
 
     // First run: ask for the person's own TMDB key once.
