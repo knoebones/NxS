@@ -181,10 +181,16 @@ fun NxsPill(
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) NxsColors.Focus else NxsColors.Chip,
             contentColor = if (selected) NxsColors.TextOnLight else NxsColors.TextPrimary,
-            focusedContainerColor = NxsColors.Focus,
-            focusedContentColor = NxsColors.TextOnLight
+            // Focus keeps the selected look and adds a ring, so "selected" and "where I am"
+            // never look the same.
+            focusedContainerColor = if (selected) NxsColors.Focus else NxsColors.ControlFocused,
+            focusedContentColor = if (selected) NxsColors.TextOnLight else NxsColors.TextPrimary
         ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+        border = ClickableSurfaceDefaults.border(
+            border = NoBorder,
+            focusedBorder = focusRing(NxsShapes.pill)
+        )
     ) {
         Row(
             modifier = Modifier.fillMaxHeight().padding(horizontal = NxsSpace.sm),

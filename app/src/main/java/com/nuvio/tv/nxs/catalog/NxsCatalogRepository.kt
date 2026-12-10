@@ -45,6 +45,8 @@ data class NxsService(
     val key: String,
     val name: String,
     val providerId: Int,
+    /** Every TMDB provider id that is this service (base, with ads, premium, channels…). */
+    val providerIds: List<Int>,
     val logoUrl: String?,
     /** TMDB network of its own shows, for an "Originals" row. */
     val networkId: Int?
@@ -74,12 +76,12 @@ class NxsCatalogRepository @Inject constructor(
     private val specs = listOf(
         ServiceSpec("netflix", "Netflix", listOf("netflix"), 8, 213),
         ServiceSpec("hulu", "Hulu", listOf("hulu"), 15, 453),
-        ServiceSpec("appletv", "Apple TV+", listOf("apple tv+", "apple tv plus", "apple tv"), 350, 2552),
+        ServiceSpec("appletv", "Apple TV+", listOf("apple tv plus", "apple tv"), 350, 2552),
         ServiceSpec("prime", "Prime Video", listOf("amazon prime video", "prime video"), 9, 1024),
-        ServiceSpec("disney", "Disney+", listOf("disney plus", "disney+"), 337, 2739),
+        ServiceSpec("disney", "Disney+", listOf("disney plus"), 337, 2739),
         ServiceSpec("max", "Max", listOf("hbo max", "max"), 1899, 3186),
-        ServiceSpec("paramount", "Paramount+", listOf("paramount plus", "paramount+"), 531, 4330),
-        ServiceSpec("peacock", "Peacock", listOf("peacock premium", "peacock"), 386, 3353)
+        ServiceSpec("paramount", "Paramount+", listOf("paramount plus"), 531, 4330),
+        ServiceSpec("peacock", "Peacock", listOf("peacock"), 386, 3353)
     )
 
     val region: String = Locale.getDefault().country.takeIf { it.length == 2 }?.uppercase() ?: "US"
@@ -111,16 +113,25 @@ class NxsCatalogRepository @Inject constructor(
             val tv = tmdbApi.getWatchProviderList("tv", key, region).body()?.results.orEmpty()
             (movie + tv).distinctBy { it.providerId }
         }.getOrElse { emptyList() }
+        // TMDB lists one service under several names ("Paramount Plus", "Paramount Plus
+        // Essential", "Paramount Plus Premium", "Paramount+ Amazon Channel"…), and its catalog is
+        // spread across them, so every matching name counts. "Apple TV" alone also names Apple's
+        // rental store, which has no subscription titles, so it can't add wrong ones.
+        fun norm(name: String?) = name.orEmpty().lowercase(Locale.US).replace("+", " plus ")
+            .replace(Regex("\\s+"), " ").trim()
         val resolved = specs.map { spec ->
-            val match = spec.match.firstNotNullOfOrNull { wanted ->
-                known.filter { it.providerName?.lowercase(Locale.US) == wanted }
-                    .minByOrNull { it.displayPriority ?: Int.MAX_VALUE }
+            val matches = known.filter { p ->
+                val n = norm(p.providerName)
+                spec.match.any { wanted -> n == wanted || n.startsWith("$wanted ") }
             }
+            val main = matches.minByOrNull { it.displayPriority ?: Int.MAX_VALUE }
+            val ids = (matches.map { it.providerId } + spec.fallbackProviderId).distinct()
             NxsService(
                 key = spec.key,
                 name = spec.name,
-                providerId = match?.providerId ?: spec.fallbackProviderId,
-                logoUrl = match?.logoPath?.let { "$IMG/w154$it" },
+                providerId = main?.providerId ?: spec.fallbackProviderId,
+                providerIds = ids,
+                logoUrl = main?.logoPath?.let { "$IMG/w154$it" },
                 networkId = spec.networkId
             )
         }
@@ -168,7 +179,7 @@ class NxsCatalogRepository @Inject constructor(
                     .body()?.results?.get(region)?.flatrate.orEmpty().map { it.providerId }
             }.getOrNull()
         } ?: return null
-        val match = all.firstOrNull { it.providerId in providerIds }
+        val match = all.firstOrNull { service -> service.providerIds.any { it in providerIds } }
         badgeCache[title.key] = match?.key ?: ""
         return match
     }
@@ -176,7 +187,8 @@ class NxsCatalogRepository @Inject constructor(
     // ------------------------------------------------------------------ a service's own page
 
     suspend fun servicePage(service: NxsService): List<NxsRow> = cached("service:${service.key}") {
-        val p = service.providerId.toString()
+        // "|" means "on any of these" to TMDB.
+        val p = service.providerIds.joinToString("|")
         val today = LocalDate.now().toString()
         coroutineScope {
             fun movies(sort: String, genres: String? = null, votes: Int? = null, released: Boolean = false) = async {

@@ -38,6 +38,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -127,8 +132,10 @@ fun NxsHomeScreen(
     // The hero shows the focused title; with nothing focused it turns through today's picks.
     var focused by remember { mutableStateOf<NxsTitle?>(null) }
     var heroIndex by remember { mutableIntStateOf(0) }
-    LaunchedEffect(state.hero.size, focused) {
-        while (focused == null && state.hero.size > 1) {
+    var heroButtonsFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(state.hero.size, focused, heroButtonsFocused) {
+        // Turns on its own only while you're not on the hero's buttons (there, Left / Right do it).
+        while (focused == null && !heroButtonsFocused && state.hero.size > 1) {
             delay(9000)
             heroIndex = (heroIndex + 1) % state.hero.size
         }
@@ -150,7 +157,14 @@ fun NxsHomeScreen(
                 page = heroIndex,
                 onPlay = { hero?.let(onPlayTitle) },
                 onInfo = { hero?.let(onOpenTitle) },
-                onAddKey = { askKey = true }
+                onAddKey = { askKey = true },
+                onPrev = { if (state.hero.isNotEmpty()) heroIndex = (heroIndex - 1 + state.hero.size) % state.hero.size },
+                onNext = { if (state.hero.isNotEmpty()) heroIndex = (heroIndex + 1) % state.hero.size },
+                onButtonsFocus = { has ->
+                    heroButtonsFocused = has
+                    // Back on the hero: it shows today's picks again, not the last card.
+                    if (has) focused = null
+                }
             )
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
@@ -253,8 +267,13 @@ private fun HeroInfo(
     page: Int,
     onPlay: () -> Unit,
     onInfo: () -> Unit,
-    onAddKey: () -> Unit
+    onAddKey: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onButtonsFocus: (Boolean) -> Unit
 ) {
+    var playFocused by remember { mutableStateOf(false) }
+    var infoFocused by remember { mutableStateOf(false) }
     Column(
         Modifier
             .height(270.dp)
@@ -294,9 +313,28 @@ private fun HeroInfo(
             NxsText(it, NxsType.body, color = NxsColors.TextSecondary, maxLines = 2)
         }
         Spacer(Modifier.height(NxsSpace.md))
-        Row(horizontalArrangement = Arrangement.spacedBy(NxsSpace.xs)) {
-            NxsButton("Play", onClick = onPlay, style = NxsButtonStyle.Primary, icon = Icons.Rounded.PlayArrow)
-            NxsButton("More info", onClick = onInfo, icon = Icons.Outlined.Info)
+        // Left on Play / Right on More info move through today's picks.
+        Row(
+            modifier = Modifier
+                .onFocusChanged { onButtonsFocus(it.hasFocus) }
+                .onPreviewKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown || pages < 2) return@onPreviewKeyEvent false
+                    when {
+                        e.key == Key.DirectionLeft && playFocused -> { onPrev(); true }
+                        e.key == Key.DirectionRight && infoFocused -> { onNext(); true }
+                        else -> false
+                    }
+                },
+            horizontalArrangement = Arrangement.spacedBy(NxsSpace.xs)
+        ) {
+            NxsButton(
+                "Play", onClick = onPlay, style = NxsButtonStyle.Primary, icon = Icons.Rounded.PlayArrow,
+                modifier = Modifier.onFocusChanged { playFocused = it.isFocused }
+            )
+            NxsButton(
+                "More info", onClick = onInfo, icon = Icons.Outlined.Info,
+                modifier = Modifier.onFocusChanged { infoFocused = it.isFocused }
+            )
         }
         if (pages > 1) {
             Spacer(Modifier.height(NxsSpace.md))
@@ -308,6 +346,10 @@ private fun HeroInfo(
                             .clip(NxsShapes.pill)
                             .background(if (i == page) NxsColors.TextPrimary else NxsColors.TextTertiary)
                     )
+                }
+                if (playFocused || infoFocused) {
+                    Spacer(Modifier.width(NxsSpace.xs))
+                    NxsText("◀ ▶  more picks", NxsType.hint)
                 }
             }
         }

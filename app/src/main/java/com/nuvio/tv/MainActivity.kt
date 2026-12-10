@@ -240,6 +240,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
+/** NxS: main pages as tabs across the top (false = Nuvio's side menu). */
+private const val NXS_TOP_TABS = true
+
 val LocalSidebarExpanded = compositionLocalOf { false }
 val LocalRootContentInset = compositionLocalOf { 0.dp }
 
@@ -1486,7 +1489,25 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
                                 LocalNavViewModelStoreOwner provides navViewModelStoreOwner,
                                 com.nuvio.tv.livetv.ui.LocalSideMenuFit provides liveTvSettingsNow.sideMenuFit
                             ) {
-                                if (modernSidebarEnabled) {
+                                if (NXS_TOP_TABS) {
+                                    // NxS: tabs across the top instead of a side menu.
+                                    NxsTopNavScaffold(
+                                        longPressBackHeld = longPressBackHeld,
+                                        navController = navController,
+                                        startDestination = startDestination,
+                                        currentRoute = currentRoute,
+                                        rootRoutes = rootRoutes,
+                                        drawerItems = drawerItems,
+                                        selectedDrawerRoute = selectedDrawerRoute,
+                                        activeProfileName = activeProfile?.name ?: "",
+                                        activeProfileColorHex = activeProfile?.avatarColorHex ?: "#1E88E5",
+                                        activeProfileAvatarImageUrl = activeProfileAvatarImageUrl,
+                                        showProfileSelector = profiles.size > 1,
+                                        onSwitchProfile = handleSwitchProfile,
+                                        onNavigate = { optimisticRoute = it },
+                                        onExitApp = handleExitApp
+                                    )
+                                } else if (modernSidebarEnabled) {
                                     ModernSidebarScaffold(
                                         longPressBackHeld = longPressBackHeld,
                                         navController = navController,
@@ -3034,4 +3055,161 @@ object LocaleCache {
 
     @Volatile
     var localeTag: String = UNSET
+}
+
+/**
+ * NxS: the main pages as a row of tabs across the top (Home, Search, Library, Live TV, Sports…)
+ * instead of a side menu, so pages use the full width. Up from the top of a page reaches the
+ * tabs; Back on a main page goes to the tabs, and Back again from the tabs leaves the app.
+ */
+@Composable
+private fun NxsTopNavScaffold(
+    longPressBackHeld: MutableState<Boolean>,
+    navController: NavHostController,
+    startDestination: String,
+    currentRoute: String?,
+    rootRoutes: Set<String>,
+    drawerItems: List<DrawerItem>,
+    selectedDrawerRoute: String?,
+    activeProfileName: String,
+    activeProfileColorHex: String,
+    activeProfileAvatarImageUrl: String?,
+    showProfileSelector: Boolean,
+    onSwitchProfile: () -> Unit,
+    onNavigate: (String) -> Unit,
+    onExitApp: () -> Unit
+) {
+    val liveTvFullscreen by com.nuvio.tv.livetv.ui.LiveTvFullscreen.active.collectAsState()
+    val showBar = currentRoute in rootRoutes && !liveTvFullscreen &&
+        !com.nuvio.tv.livetv.ui.LiveTvFullscreen.pending
+    val tabs = drawerItems.filter { !it.isChild }
+    val tabRoutes = tabs.map { it.route }
+    val requesters = remember(tabRoutes) { tabRoutes.associateWith { FocusRequester() } }
+    val contentFocusRequester = remember { FocusRequester() }
+    var barHasFocus by remember { mutableStateOf(false) }
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focusSelectedTab: () -> Unit = {
+        val target = selectedDrawerRoute?.takeIf { it in requesters } ?: tabRoutes.firstOrNull()
+        target?.let { runCatching { requesters[it]?.requestFocus() } }
+    }
+
+    BackHandler(enabled = showBar && !barHasFocus) {
+        if (longPressBackHeld.value) return@BackHandler
+        focusSelectedTab()
+    }
+    BackHandler(enabled = showBar && barHasFocus) {
+        if (longPressBackHeld.value) return@BackHandler
+        onExitApp()
+    }
+
+    val clock by androidx.compose.runtime.produceState(initialValue = "") {
+        val format = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+        while (true) {
+            value = format.format(java.util.Date())
+            kotlinx.coroutines.delay(15_000)
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(com.nuvio.tv.nxs.design.NxsColors.Canvas)
+    ) {
+        if (showBar) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 28.dp, end = 28.dp, top = 14.dp, bottom = 4.dp)
+                    .onFocusChanged { barHasFocus = it.hasFocus },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(R.drawable.nxs_logo_mark),
+                    contentDescription = "Nuvio × SOVA",
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.width(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    tabs.filter { !it.pinnedBottom }.forEach { item ->
+                        key(item.route) {
+                            com.nuvio.tv.nxs.design.NxsPill(
+                                text = item.label,
+                                selected = selectedDrawerRoute == item.route,
+                                onClick = {
+                                    keyboardController?.hide()
+                                    onNavigate(item.route)
+                                    navigateToDrawerRoute(navController, currentRoute, item.route)
+                                },
+                                modifier = Modifier.focusRequester(requesters.getValue(item.route))
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                tabs.filter { it.pinnedBottom }.forEach { item ->
+                    key(item.route) {
+                        com.nuvio.tv.nxs.design.NxsPill(
+                            text = item.label,
+                            selected = selectedDrawerRoute == item.route,
+                            onClick = {
+                                keyboardController?.hide()
+                                onNavigate(item.route)
+                                navigateToDrawerRoute(navController, currentRoute, item.route)
+                            },
+                            modifier = Modifier.focusRequester(requesters.getValue(item.route))
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                }
+                if (showProfileSelector && activeProfileName.isNotEmpty()) {
+                    androidx.tv.material3.Surface(
+                        onClick = onSwitchProfile,
+                        modifier = Modifier.size(28.dp),
+                        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(
+                            androidx.compose.foundation.shape.CircleShape
+                        ),
+                        colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
+                            containerColor = Color.Transparent,
+                            focusedContainerColor = Color.Transparent
+                        ),
+                        scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.15f)
+                    ) {
+                        ProfileAvatarCircle(
+                            name = activeProfileName,
+                            colorHex = activeProfileColorHex,
+                            size = 28.dp,
+                            avatarImageUrl = activeProfileAvatarImageUrl,
+                            imageCrossfade = false
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                }
+                com.nuvio.tv.nxs.design.NxsText(
+                    clock,
+                    com.nuvio.tv.nxs.design.NxsType.meta,
+                    color = com.nuvio.tv.nxs.design.NxsColors.TextPrimary
+                )
+            }
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            CompositionLocalProvider(
+                LocalSidebarExpanded provides false,
+                LocalRootContentInset provides 0.dp,
+                LocalForkPageInset provides 0.dp,
+                LocalContentFocusRequester provides contentFocusRequester,
+                LocalOpenSidebar provides focusSelectedTab
+            ) {
+                NuvioNavHost(
+                    navController = navController,
+                    startDestination = startDestination,
+                    hideBuiltInHeaders = false,
+                    discoverIsRoot = Screen.Discover.route in rootRoutes
+                )
+            }
+        }
+    }
 }
