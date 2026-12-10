@@ -204,7 +204,9 @@ fun NxsPill(
             }
             Text(
                 text = text,
-                style = (if (large) NxsType.button else NxsType.meta).copy(color = Color.Unspecified),
+                style = (if (large) NxsType.button else NxsType.meta),
+                // Dark on the white "selected" pill, light otherwise (focus never changes it).
+                color = if (selected) NxsColors.TextOnLight else NxsColors.TextPrimary,
                 maxLines = 1
             )
         }

@@ -3110,12 +3110,46 @@ private fun NxsTopNavScaffold(
         }
     }
 
-    Column(
+    // Home's picture runs full screen under the tabs (like Prime Video and Netflix); other
+    // pages start below them.
+    val underBar = currentRoute == Screen.Home.route
+    Box(
         Modifier
             .fillMaxSize()
             .background(com.nuvio.tv.nxs.design.NxsColors.Canvas)
     ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(top = if (showBar && !underBar) 84.dp else 0.dp)
+        ) {
+            CompositionLocalProvider(
+                LocalSidebarExpanded provides false,
+                LocalRootContentInset provides 0.dp,
+                LocalForkPageInset provides 0.dp,
+                LocalContentFocusRequester provides contentFocusRequester,
+                LocalOpenSidebar provides focusSelectedTab
+            ) {
+                NuvioNavHost(
+                    navController = navController,
+                    startDestination = startDestination,
+                    hideBuiltInHeaders = false,
+                    discoverIsRoot = Screen.Discover.route in rootRoutes
+                )
+            }
+        }
         if (showBar) {
+            // A soft shade so the tabs read over any picture.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(110.dp)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to Color(0xCC000000), 1f to Color.Transparent
+                        )
+                    )
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3129,8 +3163,14 @@ private fun NxsTopNavScaffold(
                     contentDescription = "Nuvio × SOVA",
                     modifier = Modifier.size(26.dp)
                 )
-                Spacer(Modifier.width(20.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.weight(1f))
+                // The tabs sit together in one glass bar in the middle, like Prime Video.
+                Row(
+                    modifier = Modifier
+                        .background(Color(0x8C1A1D26), androidx.compose.foundation.shape.RoundedCornerShape(50))
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     tabs.filter { !it.pinnedBottom }.forEach { item ->
                         key(item.route) {
                             com.nuvio.tv.nxs.design.NxsPill(
@@ -3193,26 +3233,6 @@ private fun NxsTopNavScaffold(
                     color = com.nuvio.tv.nxs.design.NxsColors.TextPrimary
                 )
             }
-        }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) {
-            CompositionLocalProvider(
-                LocalSidebarExpanded provides false,
-                LocalRootContentInset provides 0.dp,
-                LocalForkPageInset provides 0.dp,
-                LocalContentFocusRequester provides contentFocusRequester,
-                LocalOpenSidebar provides focusSelectedTab
-            ) {
-                NuvioNavHost(
-                    navController = navController,
-                    startDestination = startDestination,
-                    hideBuiltInHeaders = false,
-                    discoverIsRoot = Screen.Discover.route in rootRoutes
-                )
-            }
-        }
+                }
     }
 }

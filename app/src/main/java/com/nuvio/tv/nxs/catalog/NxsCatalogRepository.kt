@@ -31,8 +31,15 @@ data class NxsTitle(
     val year: String?,
     val rating: Double?,
     val genres: List<String>,
-    val popularity: Double
+    val popularity: Double,
+    /** Release or first-air date, "YYYY-MM-DD". */
+    val released: String? = null
 ) {
+    /** Out in the last 45 days. */
+    val isNew: Boolean
+        get() = released?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+            ?.let { !it.isAfter(java.time.LocalDate.now()) && it.isAfter(java.time.LocalDate.now().minusDays(45)) } == true
+
     /** Unique across movies and shows. */
     val key: String get() = (if (isMovie) "movie:" else "tv:") + tmdbId
     /** What the details page opens. */
@@ -57,6 +64,9 @@ data class NxsService(
     /** Draw the wordmark white (for logos that are dark or don't stand out on the tile). */
     val wordmarkWhite: Boolean = false
 )
+
+/** A title's artwork: its logo, and a backdrop with the title written on it. */
+data class NxsTitleArt(val logoUrl: String?, val titledBackdropUrl: String?)
 
 /** One row of titles on a page. */
 data class NxsRow(val title: String, val note: String? = null, val items: List<NxsTitle>)
@@ -194,22 +204,35 @@ class NxsCatalogRepository @Inject constructor(
             .filter { it.backdropUrl != null }
     }
 
-    // ------------------------------------------------------------------ title logos
+    // ------------------------------------------------------------------ title artwork
 
-    private val logoCache = ConcurrentHashMap<String, String>() // title key -> url ("" = none)
+    private val artCache = ConcurrentHashMap<String, NxsTitleArt>()
+    private val artLimit = Semaphore(6)
 
-    /** The title's own logo artwork (English or no-text), for the hero, or null. */
-    suspend fun titleLogo(title: NxsTitle): String? {
-        logoCache[title.key]?.let { return it.ifBlank { null } }
-        val logos = runCatching {
-            if (title.isMovie) tmdbApi.getMovieImages(title.tmdbId, key).body()?.logos
-            else tmdbApi.getTvImages(title.tmdbId, key).body()?.logos
-        }.getOrNull() ?: return null
-        val best = logos.firstOrNull { it.iso6391 == "en" } ?: logos.firstOrNull { it.iso6391 == null }
-        val url = best?.filePath?.let { "$IMG/w500" + it.replace(".svg", ".png") }
-        logoCache[title.key] = url ?: ""
-        return url
+    /**
+     * The title's own artwork from TMDB: its logo and, when there is one, a backdrop with the
+     * title written on it (what Prime Video and Netflix use on their cards).
+     */
+    suspend fun titleArt(title: NxsTitle): NxsTitleArt {
+        artCache[title.key]?.let { return it }
+        val images = artLimit.withPermit {
+            runCatching {
+                kotlinx.coroutines.withTimeout(10_000) {
+                    if (title.isMovie) tmdbApi.getMovieImages(title.tmdbId, key) else tmdbApi.getTvImages(title.tmdbId, key)
+                }.body()
+            }.getOrNull()
+        } ?: return NxsTitleArt(null, null)
+        val logo = images.logos.orEmpty().let { l -> l.firstOrNull { it.iso6391 == "en" } ?: l.firstOrNull { it.iso6391 == null } }
+        val titled = images.backdrops.orEmpty().firstOrNull { it.iso6391 == "en" }
+        val art = NxsTitleArt(
+            logoUrl = logo?.filePath?.let { "$IMG/w500" + it.replace(".svg", ".png") },
+            titledBackdropUrl = titled?.filePath?.let { "$IMG/w780$it" }
+        )
+        artCache[title.key] = art
+        return art
     }
+
+    suspend fun titleLogo(title: NxsTitle): String? = titleArt(title).logoUrl
 
     // ------------------------------------------------------------------ badges
 
@@ -316,7 +339,8 @@ class NxsCatalogRepository @Inject constructor(
         year = (releaseDate ?: firstAirDate)?.take(4)?.takeIf { it.length == 4 },
         rating = voteAverage?.takeIf { (voteCount ?: 0) > 20 && it > 0.0 },
         genres = genreIds.orEmpty().mapNotNull { GENRE_NAMES[it] }.distinct().take(2),
-        popularity = popularity ?: 0.0
+        popularity = popularity ?: 0.0,
+        released = (releaseDate ?: firstAirDate)?.takeIf { it.length == 10 }
     )
 
     private fun byPopularity(items: List<NxsTitle>) = items.sortedByDescending { it.popularity }

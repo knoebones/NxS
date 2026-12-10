@@ -43,6 +43,9 @@ class NxsHomeViewModel @Inject constructor(
     /** The title's logo artwork for the hero, or null to show its name as text. */
     suspend fun logoFor(title: NxsTitle): String? = catalog.titleLogo(title)
 
+    /** Card artwork with the title written on it, when TMDB has it. */
+    suspend fun artFor(title: NxsTitle): com.nuvio.tv.nxs.catalog.NxsTitleArt = catalog.titleArt(title)
+
     /** A trailer for the hero (TMDB's YouTube trailer, played in-app), or null. */
     suspend fun trailerFor(title: NxsTitle): com.nuvio.tv.data.trailer.TrailerPlaybackSource? {
         when (val hit = trailerCache[title.key]) {

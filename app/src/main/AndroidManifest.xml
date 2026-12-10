@@ -5,6 +5,16 @@
     <!-- Android 11+ fix: SpeechRecognizer not available without this -->
     <!-- https://stackoverflow.com/questions/64319117/speechrecognizer-not-available-when-targeting-android-11 -->
     <queries>
+        <!-- NxS: the streaming services' own apps, to show their TV banners on Home's tiles. -->
+        <package android:name="com.netflix.ninja" />
+        <package android:name="com.hulu.livingroomplus" />
+        <package android:name="com.apple.atve.androidtv.appletv" />
+        <package android:name="com.amazon.amazonvideo.livingroom" />
+        <package android:name="com.disney.disneyplus" />
+        <package android:name="com.wbd.stream" />
+        <package android:name="com.hbo.hbonow" />
+        <package android:name="com.cbs.ott" />
+        <package android:name="com.peacocktv.peacockandroid" />
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>

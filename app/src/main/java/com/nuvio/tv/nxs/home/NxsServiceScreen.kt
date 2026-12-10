@@ -62,6 +62,8 @@ class NxsServiceViewModel @Inject constructor(
     private val catalog: NxsCatalogRepository
 ) : ViewModel() {
     private val serviceKey: String = savedStateHandle.get<String>("serviceKey").orEmpty()
+
+    suspend fun artFor(title: NxsTitle) = catalog.titleArt(title)
     private val _state = MutableStateFlow(NxsServiceState())
     val state: StateFlow<NxsServiceState> = _state.asStateFlow()
 
@@ -104,6 +106,7 @@ fun NxsServiceScreen(
         })
     }.filter { it.items.isNotEmpty() }
 
+    androidx.compose.runtime.CompositionLocalProvider(LocalTitleArt provides { t -> viewModel.artFor(t) }) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -166,5 +169,6 @@ fun NxsServiceScreen(
                 Modifier.padding(start = 40.dp)
             )
         }
+    }
     }
 }

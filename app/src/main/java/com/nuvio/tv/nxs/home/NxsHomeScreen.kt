@@ -45,6 +45,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -142,6 +143,8 @@ fun NxsHomeScreen(
     }
     val hero = focused ?: state.hero.getOrNull(heroIndex)
 
+    val topTenKeys = remember(state.topTen) { state.topTen.map { it.key }.toSet() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalTitleArt provides { t -> viewModel.artFor(t) }) {
     Box(
         Modifier
             .fillMaxSize()
@@ -164,6 +167,7 @@ fun NxsHomeScreen(
                 hero = hero,
                 logo = logo,
                 previewPlaying = trailer != null,
+                rank = hero?.let { h -> state.topTen.indexOfFirst { it.key == h.key }.takeIf { it >= 0 }?.plus(1) },
                 service = hero?.let { state.badges[it.key] },
                 hasKey = state.hasKey,
                 loading = state.loading,
@@ -225,7 +229,7 @@ fun NxsHomeScreen(
                 }
                 state.rows.forEach { row ->
                     item(key = "row:${row.title}") {
-                        TitleRow(row, state.badges, onOpenTitle) { focused = it }
+                        TitleRow(row, state.badges, onOpenTitle, topTenKeys) { focused = it }
                     }
                 }
                 item(key = "credit") {
@@ -237,6 +241,7 @@ fun NxsHomeScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -245,7 +250,7 @@ private fun HeroBackdrop(hero: NxsTitle?, trailer: com.nuvio.tv.data.trailer.Tra
     Box(
         Modifier
             .fillMaxWidth()
-            .height(330.dp)
+            .height(400.dp)
     ) {
         Crossfade(targetState = hero?.heroUrl, animationSpec = tween(400), label = "hero") { url ->
             if (url != null) {
@@ -293,6 +298,7 @@ private fun HeroInfo(
     hero: NxsTitle?,
     logo: String?,
     previewPlaying: Boolean,
+    rank: Int?,
     service: NxsService?,
     hasKey: Boolean,
     loading: Boolean,
@@ -311,8 +317,8 @@ private fun HeroInfo(
     var infoFocused by remember { mutableStateOf(false) }
     Column(
         Modifier
-            .height(270.dp)
-            .padding(start = PageStart, top = 36.dp)
+            .height(330.dp)
+            .padding(start = PageStart, top = 92.dp)
             .widthIn(max = 560.dp),
         verticalArrangement = Arrangement.Top
     ) {
@@ -370,7 +376,8 @@ private fun HeroInfo(
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) { NxsText("Preview · muted", NxsType.hint, color = NxsColors.TextPrimary) }
             }
-            hero.rating?.let { NxsText("★ ${"%.1f".format(it)}", NxsType.meta, color = NxsColors.Green) }
+            rank?.let { NxsText("#$it in TV today", NxsType.meta.copy(fontWeight = FontWeight.Bold), color = NxsColors.Green) }
+            hero.rating?.let { NxsText("★ ${"%.1f".format(it)}", NxsType.meta, color = if (rank == null) NxsColors.Green else NxsColors.TextSecondary) }
             hero.year?.let { NxsText(it, NxsType.meta) }
             if (hero.genres.isNotEmpty()) NxsText(hero.genres.joinToString(" · "), NxsType.meta)
             NxsBadge(if (hero.isMovie) "MOVIE" else "SERIES")
@@ -445,16 +452,33 @@ internal fun TitleRow(
     row: NxsRow,
     badges: Map<String, NxsService>,
     onOpenTitle: (NxsTitle) -> Unit,
+    topTenKeys: Set<String> = emptySet(),
     onFocusTitle: (NxsTitle) -> Unit
 ) {
     RowSection(row.title, row.note) {
         items(row.items, key = { it.key }) { title ->
-            NxsTitleCard(title, badges[title.key], { onOpenTitle(title) }, { onFocusTitle(title) })
+            NxsTitleCard(
+                title, badges[title.key], { onOpenTitle(title) }, { onFocusTitle(title) },
+                tag = cardTag(title, topTenKeys)
+            )
         }
     }
 }
 
-/** A landscape title card: TMDB artwork, the title, and the service it streams on. */
+/** Loads a title's artwork for its card (provided by the page). */
+internal val LocalTitleArt = androidx.compose.runtime.staticCompositionLocalOf<(suspend (NxsTitle) -> com.nuvio.tv.nxs.catalog.NxsTitleArt?)?> { null }
+
+/** Prime-style tag in a card's corner. */
+internal fun cardTag(title: NxsTitle, topTenKeys: Set<String>): String? = when {
+    title.key in topTenKeys -> "TOP 10"
+    title.isNew -> if (title.isMovie) "NEW MOVIE" else "NEW"
+    else -> null
+}
+
+/**
+ * A landscape title card like Prime Video's and Netflix's: the title's artwork with its name
+ * written on it when TMDB has that, a small tag (TOP 10, NEW) and the service it streams on.
+ */
 @Composable
 internal fun NxsTitleCard(
     title: NxsTitle,
@@ -462,8 +486,14 @@ internal fun NxsTitleCard(
     onClick: () -> Unit,
     onFocused: () -> Unit,
     width: Dp = CardWidth,
-    height: Dp = CardHeight
+    height: Dp = CardHeight,
+    tag: String? = null
 ) {
+    val loadArt = LocalTitleArt.current
+    val art by androidx.compose.runtime.produceState<com.nuvio.tv.nxs.catalog.NxsTitleArt?>(null, title.key) {
+        value = loadArt?.invoke(title)
+    }
+    val titled = art?.titledBackdropUrl
     NxsCard(
         onClick = onClick,
         width = width,
@@ -471,51 +501,89 @@ internal fun NxsTitleCard(
         onFocus = { if (it) onFocused() },
         background = {
             AsyncImage(
-                model = title.backdropUrl,
+                model = titled ?: title.backdropUrl,
                 contentDescription = title.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color(0xE6000000)))
-            )
+            if (titled == null) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color(0xE6000000)))
+                )
+            }
         }
     ) {
+        if (titled == null) {
+            NxsText(
+                title.title,
+                NxsType.cardTitle,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 10.dp, end = 34.dp, bottom = 8.dp),
+                maxLines = 1
+            )
+        }
+        if (tag != null) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .clip(NxsShapes.badge)
+                    .background(Color(0xF2FFFFFF))
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            ) { NxsText(tag, NxsType.badge, color = NxsColors.TextOnLight, maxLines = 1) }
+        }
         if (service?.logoUrl != null) {
             AsyncImage(
                 model = service.logoUrl,
                 contentDescription = service.name,
                 modifier = Modifier
-                    .align(Alignment.TopStart)
+                    .align(Alignment.BottomEnd)
                     .padding(7.dp)
                     .size(20.dp)
                     .clip(NxsShapes.badge)
             )
         }
-        NxsText(
-            title.title,
-            NxsType.cardTitle,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            maxLines = 1
-        )
     }
 }
 
 @Composable
 private fun ServiceTile(service: NxsService, onClick: () -> Unit, onFocus: () -> Unit) {
-    // Like the services' own TV tiles: their wordmark, filling a tile in their colour.
+    // When the service's own app is installed, its tile is that app's TV banner (the same picture
+    // as on the Google TV home screen). Otherwise: its wordmark on a tile in its colour.
+    val context = LocalContext.current
+    val banner = remember(service.key) { installedAppBanner(context, service.key) }
     NxsCard(
         onClick = onClick,
         width = 176.dp,
         height = 99.dp,
         onFocus = { if (it) onFocus() },
-        background = { Box(Modifier.fillMaxSize().background(Color(service.tileColor))) }
+        background = {
+            if (banner != null) {
+                androidx.compose.foundation.Image(
+                    bitmap = banner,
+                    contentDescription = service.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(service.tileColor), Color(service.tileColor).copy(alpha = 0.82f))
+                            )
+                        )
+                )
+            }
+        }
     ) {
-        if (service.wordmarkUrl != null) {
+        if (banner != null) {
+            // The banner is the whole tile.
+        } else if (service.wordmarkUrl != null) {
             AsyncImage(
                 model = service.wordmarkUrl,
                 contentDescription = service.name,
@@ -526,7 +594,7 @@ private fun ServiceTile(service: NxsService, onClick: () -> Unit, onFocus: () ->
                 modifier = Modifier
                     .align(Alignment.Center)
                     .fillMaxSize()
-                    .padding(horizontal = 26.dp, vertical = 24.dp)
+                    .padding(horizontal = 20.dp, vertical = 20.dp)
             )
         } else {
             NxsText(
@@ -575,4 +643,39 @@ private data class Quad(val name: String, val subtitle: String, val image: Strin
 private fun ContinueWatchingItem.rowKey(): String = when (this) {
     is ContinueWatchingItem.InProgress -> "p:${progress.contentId}:${progress.videoId}"
     is ContinueWatchingItem.NextUp -> "n:${info.contentId}:${info.videoId}"
+}
+
+/** The streaming services' Android TV apps, by NxS service key. */
+private val SERVICE_PACKAGES = mapOf(
+    "netflix" to listOf("com.netflix.ninja"),
+    "hulu" to listOf("com.hulu.livingroomplus"),
+    "appletv" to listOf("com.apple.atve.androidtv.appletv"),
+    "prime" to listOf("com.amazon.amazonvideo.livingroom"),
+    "disney" to listOf("com.disney.disneyplus"),
+    "max" to listOf("com.wbd.stream", "com.hbo.hbonow"),
+    "paramount" to listOf("com.cbs.ott"),
+    "peacock" to listOf("com.peacocktv.peacockandroid")
+)
+
+/** The installed app's TV banner for a service, or null if its app isn't on this TV. */
+private fun installedAppBanner(
+    context: android.content.Context,
+    serviceKey: String
+): androidx.compose.ui.graphics.ImageBitmap? {
+    val pm = context.packageManager
+    SERVICE_PACKAGES[serviceKey].orEmpty().forEach { pkg ->
+        val drawable = runCatching {
+            pm.getApplicationBanner(pm.getApplicationInfo(pkg, 0))
+        }.getOrNull() ?: return@forEach
+        return runCatching {
+            val w = 320
+            val h = 180
+            val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bitmap)
+            drawable.setBounds(0, 0, w, h)
+            drawable.draw(canvas)
+            bitmap.asImageBitmap()
+        }.getOrNull()
+    }
+    return null
 }
