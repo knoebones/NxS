@@ -17,6 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -87,6 +91,14 @@ fun NxsGallery(onBack: () -> Unit) {
         ) {
             GalleryHero()
             GalleryContinueWatching()
+            GalleryServices()
+            GalleryServiceRow("Popular on Netflix", "updated today", "N", Color(0xFFE50914), 0)
+            GalleryServiceRow("New on Hulu", null, "hulu", Color(0xFF1CE783), 3)
+            GalleryServiceRow("Apple TV+ originals", null, "tv+", Color(0xFF2B2B2E), 6)
+            GalleryTopTen()
+            GalleryPosterRow("Popular movies", 1)
+            GalleryPosterRow("Popular shows", 4)
+            NxsSectionHeader("Other pieces", note = "details, sports, live and settings")
             GalleryEpisodes()
             GalleryLive()
             GallerySettings()
@@ -136,7 +148,7 @@ private fun GalleryHero() {
             NxsText("10:15 AM", NxsType.meta, color = NxsColors.TextPrimary)
         }
         Column(Modifier.align(Alignment.TopStart).padding(top = 28.dp).widthIn(max = 380.dp)) {
-            NxsText("NEW · SERIES", NxsType.eyebrow)
+            NxsText("NEW ON APPLE TV+", NxsType.eyebrow)
             Spacer(Modifier.height(6.dp))
             NxsText("Low Tide", NxsType.hero, maxLines = 1)
             Spacer(Modifier.height(6.dp))
@@ -299,5 +311,134 @@ private fun GallerySettings() {
             )
         }
         NxsSettingsRow("Show advanced options", onClick = { advanced = !advanced }, toggle = advanced)
+    }
+}
+
+// ---------------------------------------------------------------- Home: catalogs
+
+/** Placeholder art colours, like the flat shapes in the reference mockups. */
+private val sampleArt = listOf(
+    Color(0xFF2E3A52), Color(0xFF5A2E2A), Color(0xFF1F4A3D), Color(0xFF3E2F5C),
+    Color(0xFF6B4A1E), Color(0xFF4A1F2E), Color(0xFF1E3A5A), Color(0xFF3B2A22),
+    Color(0xFF263B36), Color(0xFF41302A)
+)
+
+private val sampleTitles = listOf(
+    "Low Tide", "The Quiet Year", "Northbound", "Glass Harbor", "Kingmaker", "Afterlight",
+    "First Frost", "Open Late", "The Ledger", "Thaw", "Saltwater", "Night Ferry"
+)
+
+/** One tile per streaming service; opens that service's catalog. Real logos come from TMDB. */
+private data class SampleService(val name: String, val mark: String, val color: Color, val text: Color)
+
+private val sampleServices = listOf(
+    SampleService("Netflix", "NETFLIX", Color(0xFF141414), Color(0xFFE50914)),
+    SampleService("Hulu", "hulu", Color(0xFF0B0C0F), Color(0xFF1CE783)),
+    SampleService("Apple TV+", "tv+", Color(0xFF000000), Color(0xFFF5F5F7)),
+    SampleService("Prime Video", "prime video", Color(0xFF0F171E), Color(0xFF00A8E1)),
+    SampleService("Disney+", "Disney+", Color(0xFF0E1A47), Color(0xFFF5F5F7)),
+    SampleService("Max", "max", Color(0xFF0026FF), Color(0xFFF5F5F7)),
+    SampleService("Paramount+", "Paramount+", Color(0xFF0064FF), Color(0xFFF5F5F7)),
+    SampleService("Peacock", "peacock", Color(0xFF000000), Color(0xFFF5F5F7))
+)
+
+@Composable
+private fun GalleryServices() {
+    Column(verticalArrangement = Arrangement.spacedBy(NxsSpace.sm)) {
+        NxsSectionHeader("Streaming services", note = "logos load from TMDB in the real app")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(NxsSpace.cardGap)) {
+            itemsIndexed(sampleServices) { _, service ->
+                NxsCard(
+                    onClick = {},
+                    background = { Box(Modifier.fillMaxSize().background(service.color)) }
+                ) {
+                    NxsText(
+                        service.mark,
+                        NxsType.sectionTitle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                        color = service.text,
+                        modifier = Modifier.align(Alignment.Center),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A poster card with an optional small service badge in the corner. */
+@Composable
+private fun GalleryPoster(index: Int, badge: String? = null, badgeColor: Color = Color.Transparent) {
+    NxsCard(
+        onClick = {},
+        width = NxsSize.posterWidth,
+        height = NxsSize.posterHeight,
+        background = {
+            Box(Modifier.fillMaxSize().background(sampleArt[index % sampleArt.size]))
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0xCC000000)))
+            )
+        }
+    ) {
+        if (badge != null) {
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .clip(NxsShapes.badge)
+                    .background(badgeColor)
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            ) { NxsText(badge, NxsType.badge, color = Color.White, maxLines = 1) }
+        }
+        NxsText(
+            sampleTitles[index % sampleTitles.size],
+            NxsType.hint.copy(fontWeight = FontWeight.SemiBold),
+            color = NxsColors.TextPrimary,
+            modifier = Modifier.align(Alignment.BottomStart).padding(7.dp),
+            maxLines = 2
+        )
+    }
+}
+
+@Composable
+private fun GalleryServiceRow(title: String, note: String?, badge: String, badgeColor: Color, offset: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(NxsSpace.sm)) {
+        NxsSectionHeader(title, note = note)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(NxsSpace.sm)) {
+            itemsIndexed(List(12) { it }) { _, i -> GalleryPoster(i + offset, badge, badgeColor) }
+        }
+    }
+}
+
+@Composable
+private fun GalleryPosterRow(title: String, offset: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(NxsSpace.sm)) {
+        NxsSectionHeader(title)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(NxsSpace.sm)) {
+            itemsIndexed(List(12) { it }) { _, i -> GalleryPoster(i + offset) }
+        }
+    }
+}
+
+/** Netflix-style Top 10: a big outlined rank number beside each poster. */
+@Composable
+private fun GalleryTopTen() {
+    Column(verticalArrangement = Arrangement.spacedBy(NxsSpace.sm)) {
+        NxsSectionHeader("Top 10 shows today")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(NxsSpace.xs)) {
+            itemsIndexed(List(10) { it }) { _, i ->
+                Row(verticalAlignment = Alignment.Bottom) {
+                    NxsText(
+                        "${i + 1}",
+                        NxsType.hero.copy(fontSize = 88.sp, lineHeight = 88.sp, fontWeight = FontWeight.Black),
+                        color = NxsColors.Surface2,
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    GalleryPoster(i + 2)
+                }
+            }
+        }
     }
 }
