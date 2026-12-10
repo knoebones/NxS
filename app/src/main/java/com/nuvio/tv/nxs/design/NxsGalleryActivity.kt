@@ -1,0 +1,303 @@
+package com.nuvio.tv.nxs.design
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+
+/**
+ * NxS design preview: every design-system piece on one screen, arranged like the approved
+ * reference screenshots, so the look can be judged on the TV before real screens use it.
+ * Opened from Settings > About > "NxS design preview". Uses sample text only.
+ */
+class NxsGalleryActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { NxsGallery(onBack = { finish() }) }
+    }
+}
+
+@Composable
+fun NxsGallery(onBack: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxSize()
+            .background(NxsColors.Canvas)
+    ) {
+        NxsRail(
+            logo = { NxsText("NxS", NxsType.cardTitle) },
+            bottom = { NxsRailItem(Icons.Outlined.Settings, "Settings", selected = false, onClick = onBack) }
+        ) {
+            NxsRailItem(Icons.Outlined.Search, "Search", selected = false, onClick = {})
+            NxsRailItem(Icons.Outlined.Home, "Home", selected = true, onClick = {})
+            NxsRailItem(Icons.Outlined.VideoLibrary, "Library", selected = false, onClick = {})
+            NxsRailItem(Icons.Outlined.LiveTv, "Live TV", selected = false, onClick = {})
+            NxsRailItem(Icons.Outlined.EmojiEvents, "Sports", selected = false, onClick = {})
+            NxsRailItem(Icons.Outlined.CalendarMonth, "Calendar", selected = false, onClick = {})
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    start = NxsSpace.contentStart - NxsSpace.railWidth,
+                    end = NxsSpace.contentEnd,
+                    top = NxsSpace.contentTop,
+                    bottom = NxsSpace.xxl
+                ),
+            verticalArrangement = Arrangement.spacedBy(NxsSpace.lg)
+        ) {
+            GalleryHero()
+            GalleryContinueWatching()
+            GalleryEpisodes()
+            GalleryLive()
+            GallerySettings()
+            NxsHintBar("NxS design preview · sample content only · Back: close")
+        }
+    }
+}
+
+@Composable
+private fun GalleryHero() {
+    Box(Modifier.fillMaxWidth().height(250.dp)) {
+        // Stand-in artwork, like the flat shapes in the reference mockups.
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .size(width = 420.dp, height = 250.dp)
+                .clip(NxsShapes.panel)
+                .background(Brush.verticalGradient(listOf(Color(0xFF0D262F), Color(0xFF07080B))))
+        ) {
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .offset(x = 60.dp, y = (-10).dp)
+                    .size(150.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFE5BF85))
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.horizontalGradient(0f to NxsColors.Canvas, 0.45f to Color.Transparent))
+            )
+        }
+        Row(Modifier.align(Alignment.TopEnd), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .clip(NxsShapes.pill)
+                    .background(Color(0xFF203A43))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(NxsColors.Green))
+                Spacer(Modifier.width(6.dp))
+                NxsText("Preview playing · muted", NxsType.hint, color = NxsColors.TextPrimary)
+            }
+            Spacer(Modifier.width(NxsSpace.md))
+            NxsText("10:15 AM", NxsType.meta, color = NxsColors.TextPrimary)
+        }
+        Column(Modifier.align(Alignment.TopStart).padding(top = 28.dp).widthIn(max = 380.dp)) {
+            NxsText("NEW · SERIES", NxsType.eyebrow)
+            Spacer(Modifier.height(6.dp))
+            NxsText("Low Tide", NxsType.hero, maxLines = 1)
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NxsText("★ 8.4", NxsType.meta, color = NxsColors.Green)
+                NxsText("2026", NxsType.meta)
+                NxsText("Drama · Mystery", NxsType.meta)
+                NxsBadge("4K")
+                NxsBadge("DOLBY VISION")
+            }
+            Spacer(Modifier.height(10.dp))
+            NxsText(
+                "A coastal town hides one summer's secret until the sea gives it back. Season 1 · 8 episodes.",
+                NxsType.body,
+                color = NxsColors.TextSecondary,
+                maxLines = 2
+            )
+            Spacer(Modifier.height(NxsSpace.md))
+            Row(horizontalArrangement = Arrangement.spacedBy(NxsSpace.xs)) {
+                NxsButton("Play", onClick = {}, style = NxsButtonStyle.Primary, icon = Icons.Rounded.PlayArrow)
+                NxsButton("Trailer", onClick = {})
+                NxsIconButton(Icons.Rounded.Add, "Add to library", onClick = {})
+            }
+            Spacer(Modifier.height(NxsSpace.md))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.size(width = 16.dp, height = 3.dp).clip(NxsShapes.pill).background(NxsColors.TextPrimary))
+                repeat(4) {
+                    Box(Modifier.size(width = 6.dp, height = 3.dp).clip(NxsShapes.pill).background(NxsColors.TextTertiary))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GalleryContinueWatching() {
+    Column(verticalArrangement = Arrangement.spacedBy(NxsSpace.sm)) {
+        NxsSectionHeader("Continue Watching")
+        NxsRow {
+            NxsContinueCard("The Quiet Year", "S2:E3 · 32m left", 0.4f, {}, badge = "4K", artColor = Color(0xFF5A2E2A))
+            NxsContinueCard("Northbound", "1h 12m left", 0.35f, {}, badge = "4K · DV", artColor = Color(0xFF1F4A3D))
+            NxsContinueCard("Glass Harbor", "S1:E6 · 18m left", 0.7f, {}, badge = "1080p", artColor = Color(0xFF2E3A52))
+            NxsContinueCard("Kingmaker", "S3:E1 · Next up", 0.02f, {}, badge = "4K", artColor = Color(0xFF6B4A1E))
+            NxsContinueCard("Afterlight", "45m left", 0.6f, {}, artColor = Color(0xFF1E3A5A))
+        }
+    }
+}
+
+@Composable
+private fun GalleryEpisodes() {
+    var season by remember { mutableStateOf(2) }
+    Column(verticalArrangement = Arrangement.spacedBy(NxsSpace.sm)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(NxsSpace.xs)) {
+            NxsText("Episodes", NxsType.sectionTitle)
+            Spacer(Modifier.width(NxsSpace.xs))
+            NxsPill("Season 1", selected = season == 1, onClick = { season = 1 })
+            NxsPill("Season 2", selected = season == 2, onClick = { season = 2 })
+        }
+        NxsRow {
+            NxsEpisodeCard("1. First Frost", "Watched", "52m", 1f, {}, artColor = Color(0xFF3B2A22))
+            NxsEpisodeCard("2. The Ledger", "Watched", "48m", 1f, {}, artColor = Color(0xFF2E3440))
+            NxsEpisodeCard("3. Open Late", "32m left", "55m", 0.4f, {}, artColor = Color(0xFF41302A))
+            NxsEpisodeCard("4. Thaw", "Next up", "50m", 0f, {}, artColor = Color(0xFF263B36))
+        }
+    }
+}
+
+@Composable
+private fun GalleryLive() {
+    var tab by remember { mutableStateOf(0) }
+    Column(verticalArrangement = Arrangement.spacedBy(NxsSpace.sm)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(NxsSpace.xs), verticalAlignment = Alignment.CenterVertically) {
+            NxsPill("My Sports", selected = tab == 0, onClick = { tab = 0 })
+            NxsPill("Schedule", selected = tab == 1, onClick = { tab = 1 })
+            NxsPill("Standings", selected = tab == 2, onClick = { tab = 2 })
+            NxsPill("All leagues", selected = false, onClick = {}, icon = Icons.Rounded.FilterList)
+        }
+        NxsGlassPanel(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(52.dp)
+                        .clip(NxsShapes.card)
+                        .background(NxsColors.TextPrimary),
+                    contentAlignment = Alignment.Center
+                ) { NxsText("FS1", NxsType.cardTitle, color = NxsColors.TextOnLight) }
+                Spacer(Modifier.width(NxsSpace.md))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        NxsLivePill()
+                        Spacer(Modifier.width(NxsSpace.xs))
+                        NxsText("Arsenal vs Real Madrid", NxsType.sectionTitle, maxLines = 1)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    NxsProgressBar(0.55f, color = NxsColors.TextPrimary)
+                    Spacer(Modifier.height(6.dp))
+                    NxsText("Next · 4:00 PM Post-Match Analysis", NxsType.hint, color = NxsColors.TextSecondary)
+                }
+                Spacer(Modifier.width(NxsSpace.md))
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(NxsSpace.xs)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        NxsBadge("1080p", filled = true)
+                        NxsBadge("60 FPS", filled = true)
+                        NxsBadge("DOLBY 5.1", filled = true)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(NxsSpace.xs)) {
+                        NxsButton("Catch-up", onClick = {}, style = NxsButtonStyle.Primary)
+                        NxsButton("Record", onClick = {})
+                        NxsButton("Guide", onClick = {})
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GallerySettings() {
+    var frameRate by remember { mutableStateOf(true) }
+    var bestSource by remember { mutableStateOf(true) }
+    var advanced by remember { mutableStateOf(false) }
+    Column(
+        Modifier.widthIn(max = 600.dp),
+        verticalArrangement = Arrangement.spacedBy(NxsSpace.sm)
+    ) {
+        NxsText("Playback", NxsType.screenTitle)
+        NxsText("How movies, shows and channels look and sound on this TV.", NxsType.meta)
+        NxsCallout(
+            title = "Set up for this TV",
+            text = "Google TV Streamer 4K · 3 suggestions for your screen and sound",
+            action = "Apply all",
+            onAction = {}
+        )
+        NxsGroup {
+            NxsSettingsRow(
+                "Match frame rate",
+                onClick = { frameRate = !frameRate },
+                subtitle = "Switches your TV to the movie's frame rate for smoother motion",
+                toggle = frameRate
+            )
+            NxsSettingsRow(
+                "Audio passthrough",
+                onClick = {},
+                subtitle = "Sends Dolby Atmos and DTS straight to your speakers",
+                value = "Atmos · DTS-HD"
+            )
+        }
+        NxsGroup {
+            NxsSettingsRow(
+                "Play the best source automatically",
+                onClick = { bestSource = !bestSource },
+                subtitle = "Skips the list and picks by your quality rules",
+                toggle = bestSource
+            )
+            NxsSettingsRow(
+                "Quality rules",
+                onClick = {},
+                subtitle = "Prefer 4K, Dolby Vision, then 1080p",
+                value = "3 rules"
+            )
+        }
+        NxsSettingsRow("Show advanced options", onClick = { advanced = !advanced }, toggle = advanced)
+    }
+}

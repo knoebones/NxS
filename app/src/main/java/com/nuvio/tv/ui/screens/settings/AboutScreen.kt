@@ -145,6 +145,18 @@ fun AboutSettingsContent(
                                 UpdateChannelSettings(initialFocusRequester, modifier = firstRowModifier)
                             }
 
+                            // NxS: opens the design preview (every new design piece on one screen).
+                            SettingsActionRow(
+                                title = "NxS design preview",
+                                subtitle = "See the new NxS look: buttons, cards, focus and settings rows",
+                                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                onClick = {
+                                    context.startActivity(
+                                        Intent(context, com.nuvio.tv.nxs.design.NxsGalleryActivity::class.java)
+                                    )
+                                }
+                            )
+
                             SettingsActionRow(
                                 title = stringResource(R.string.about_privacy_policy),
                                 subtitle = stringResource(R.string.about_privacy_policy_subtitle),

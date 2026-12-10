@@ -145,6 +145,12 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- NxS: design preview (Settings > About > NxS design preview). -->
+        <activity
+            android:name=".nxs.design.NxsGalleryActivity"
+            android:exported="false"
+            android:theme="@style/Theme.MyApplication"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
