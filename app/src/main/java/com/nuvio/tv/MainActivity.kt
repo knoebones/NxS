@@ -3089,6 +3089,20 @@ private fun NxsTopNavScaffold(
     val requesters = remember(tabRoutes) { tabRoutes.associateWith { FocusRequester() } }
     val contentFocusRequester = remember { FocusRequester() }
     var barHasFocus by remember { mutableStateOf(false) }
+    // Picking a tab keeps you on the tabs: pages that select something of their own when they
+    // open (Library's filters, Home's Play) don't pull the cursor down. For a moment after the
+    // click the tab takes focus back; any key you press ends that, so you move only yourself.
+    var holdTab by remember { mutableStateOf<String?>(null) }
+    var holdToken by remember { mutableStateOf(0) }
+    LaunchedEffect(holdToken) {
+        val route = holdTab ?: return@LaunchedEffect
+        val end = System.currentTimeMillis() + 1500
+        while (holdTab == route && System.currentTimeMillis() < end) {
+            if (!barHasFocus) runCatching { requesters[route]?.requestFocus() }
+            kotlinx.coroutines.delay(40)
+        }
+        if (holdTab == route) holdTab = null
+    }
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusSelectedTab: () -> Unit = {
         val target = selectedDrawerRoute?.takeIf { it in requesters } ?: tabRoutes.firstOrNull()
@@ -3122,6 +3136,11 @@ private fun NxsTopNavScaffold(
         Modifier
             .fillMaxSize()
             .background(com.nuvio.tv.nxs.design.NxsColors.Canvas)
+            // Your own key press ends the "stay on the tab" moment after picking a tab.
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown && holdTab != null) holdTab = null
+                false
+            }
     ) {
         if (hoistedBackdrop != null) {
             key(hoistedBackdrop) {
@@ -3194,6 +3213,8 @@ private fun NxsTopNavScaffold(
                                     keyboardController?.hide()
                                     onNavigate(item.route)
                                     navigateToDrawerRoute(navController, currentRoute, item.route)
+                                    holdTab = item.route
+                                    holdToken += 1
                                 },
                                 modifier = Modifier.focusRequester(requesters.getValue(item.route)),
                                 large = true,
@@ -3218,6 +3239,8 @@ private fun NxsTopNavScaffold(
                                     keyboardController?.hide()
                                     onNavigate(item.route)
                                     navigateToDrawerRoute(navController, currentRoute, item.route)
+                                    holdTab = item.route
+                                    holdToken += 1
                                 },
                                 modifier = Modifier.focusRequester(requesters.getValue(item.route)),
                                 icon = Icons.Rounded.NxsSettingsIcon.takeIf { item.route == Screen.Settings.route },
