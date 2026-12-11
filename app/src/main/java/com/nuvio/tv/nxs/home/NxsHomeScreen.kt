@@ -566,12 +566,29 @@ internal fun TitleRow(
     onFocusTitle: (NxsTitle) -> Unit
 ) {
     RowSection(row.title, row.note) {
-        items(row.items, key = { it.key }) { title ->
-            NxsTitleCard(
-                title, badges[title.key], { onOpenTitle(title) }, { onFocusTitle(title) },
-                tag = cardTag(title, topTenKeys),
-                modifier = Modifier.nxsRemembered("row:${row.title}:${title.key}")
-            )
+        itemsIndexed(row.items, key = { _, t -> t.key }) { index, title ->
+            val card = @Composable {
+                NxsTitleCard(
+                    title, badges[title.key], { onOpenTitle(title) }, { onFocusTitle(title) },
+                    tag = if (row.ranked) null else cardTag(title, topTenKeys),
+                    modifier = Modifier.nxsRemembered("row:${row.title}:${title.key}")
+                )
+            }
+            if (row.ranked) {
+                // A Top 10: big numbers beside the cards, as on Home.
+                Row(verticalAlignment = Alignment.Bottom) {
+                    NxsText(
+                        "${index + 1}",
+                        NxsType.hero.copy(fontSize = 84.sp, lineHeight = 84.sp, fontWeight = FontWeight.Black),
+                        color = Color(0xFF4A4E57),
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    card()
+                }
+            } else {
+                card()
+            }
         }
     }
 }

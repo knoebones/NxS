@@ -71,7 +71,13 @@ data class NxsService(
 data class NxsTitleArt(val logoUrl: String?, val titledBackdropUrl: String?)
 
 /** One row of titles on a page. */
-data class NxsRow(val title: String, val note: String? = null, val items: List<NxsTitle>)
+data class NxsRow(
+    val title: String,
+    val note: String? = null,
+    val items: List<NxsTitle>,
+    /** Shown with big 1–10 numbers, like a Top 10. */
+    val ranked: Boolean = false
+)
 
 /**
  * NxS's catalogs, all from TMDB with the person's own key: trending, popular, and each streaming
@@ -255,13 +261,18 @@ class NxsCatalogRepository @Inject constructor(
         }
     }
 
+    /** Today's trending movies or shows on TMDB (first three pages), most trending first. */
+    private suspend fun trendingIds(type: String): List<TmdbDiscoverResult> = cached("trending:$type") {
+        coroutineScope {
+            (1..3).map { page -> async { load { tmdbApi.getTrendingToday(type, key, page) } } }.awaitAll().flatten()
+        }
+    }
+
     /** Today's trending titles that are streaming in the chosen country, most trending first. */
     private suspend fun trendingHere(type: String): List<TmdbDiscoverResult> {
         val pool = streamingPool(type)
         val here = pool.map { it.id }.toSet()
-        val trending = coroutineScope {
-            (1..2).map { page -> async { load { tmdbApi.getTrendingToday(type, key, page) } } }.awaitAll().flatten()
-        }
+        val trending = trendingIds(type)
         val trendingHere = trending.filter { it.id in here }
         val seen = trendingHere.map { it.id }.toSet()
         // Topped up with the country's most popular, so the row is always full.
@@ -346,19 +357,19 @@ class NxsCatalogRepository @Inject constructor(
         val p = service.providerIds.joinToString("|")
         val today = LocalDate.now().toString()
         coroutineScope {
-            fun movies(sort: String, genres: String? = null, votes: Int? = null, released: Boolean = false) = async {
+            fun movies(sort: String, genres: String? = null, votes: Int? = null, released: Boolean = false, page: Int = 1) = async {
                 load {
                     tmdbApi.discoverMovies(
-                        apiKey = key, sortBy = sort, withGenres = genres, voteCountGte = votes,
+                        apiKey = key, page = page, sortBy = sort, withGenres = genres, voteCountGte = votes,
                         releaseDateLte = if (released) today else null,
                         watchRegion = region, withWatchProviders = p, withWatchMonetizationTypes = "flatrate"
                     )
                 }.map { it.toTitle(true) }
             }
-            fun shows(sort: String, genres: String? = null, votes: Int? = null, released: Boolean = false, network: Int? = null) = async {
+            fun shows(sort: String, genres: String? = null, votes: Int? = null, released: Boolean = false, network: Int? = null, page: Int = 1) = async {
                 load {
                     tmdbApi.discoverTv(
-                        apiKey = key, sortBy = sort, withGenres = genres, voteCountGte = votes,
+                        apiKey = key, page = page, sortBy = sort, withGenres = genres, voteCountGte = votes,
                         firstAirDateLte = if (released) today else null,
                         withNetworks = network?.toString(),
                         watchRegion = if (network == null) region else null,
@@ -380,9 +391,31 @@ class NxsCatalogRepository @Inject constructor(
                     g.movie?.let { movies("popularity.desc", genres = it.toString()) })
             }
 
+            // Top 10s for this service: today's trending titles (TMDB) that are on it in the chosen
+            // country, most trending first, topped up with its most popular. Netflix and the others
+            // don't publish daily lists anyone can use, so this is the closest live measure.
+            val trendShows = async { trendingIds("tv") }
+            val trendMovies = async { trendingIds("movie") }
+            fun topTen(trending: List<TmdbDiscoverResult>, pool: List<NxsTitle>, isMovie: Boolean): List<NxsTitle> {
+                val onService = pool.associateBy { it.tmdbId }
+                val ranked = trending.mapNotNull { onService[it.id] }
+                val seen = ranked.map { it.tmdbId }.toSet()
+                return (ranked + pool.filter { it.tmdbId !in seen }).filter { it.backdropUrl != null }.take(10)
+            }
+            val showsPool = popularShows.await()
+            val moviesPool = popularMovies.await()
+            // Deeper lists (three pages) to find today's trending titles on this service.
+            val showsDeep = (showsPool + listOf(shows("popularity.desc", page = 2), shows("popularity.desc", page = 3)).awaitAll().flatten()).distinctBy { it.tmdbId }
+            val moviesDeep = (moviesPool + listOf(movies("popularity.desc", page = 2), movies("popularity.desc", page = 3)).awaitAll().flatten()).distinctBy { it.tmdbId }
+
             val rows = mutableListOf<NxsRow>()
+            val top10Shows = topTen(trendShows.await(), showsDeep, false)
+            val top10Movies = topTen(trendMovies.await(), moviesDeep, true)
+            val place = if (region == "US") " in the US" else ""
+            if (top10Shows.isNotEmpty()) rows += NxsRow("Top 10 shows on ${service.name}$place today", null, top10Shows, ranked = true)
+            if (top10Movies.isNotEmpty()) rows += NxsRow("Top 10 movies on ${service.name}$place today", null, top10Movies, ranked = true)
             rows += NxsRow("Popular on ${service.name}", "most watched right now",
-                byPopularity(popularShows.await() + popularMovies.await()))
+                byPopularity(showsPool + moviesPool))
             originals?.await()?.let { rows += NxsRow("${service.name} Originals", "made by ${service.name}", it) }
             rows += NxsRow("Top shows", "highest rated", topShows.await())
             rows += NxsRow("Top movies", "highest rated", topMovies.await())
