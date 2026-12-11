@@ -344,22 +344,27 @@ private fun SeasonTab(
             shape = tabShape
         )
     )
-    val tabScale = CardDefaults.scale(focusedScale = 1.0f)
+    val tabScale = CardDefaults.scale(focusedScale = 1.06f)
     val textSecondary = NuvioTheme.extendedColors.textSecondary
     var isFocused by remember { mutableStateOf(false) }
     var longPressTriggered by remember { mutableStateOf(false) }
     val longPressKeyTracker = rememberLongPressKeyTracker()
     val label = if (season == 0) stringResource(R.string.episodes_specials) else stringResource(R.string.episodes_season, season)
     val isHighlighted = isFocused || (isSelected && !rowHasFocus)
+    // NxS pills: the season you're looking at white; the one you're on lifted with a white ring.
     val containerColor by animateColorAsState(
-        targetValue = if (isSelected) NuvioTheme.colors.SurfaceVariant else NuvioTheme.colors.BackgroundCard,
+        targetValue = when {
+            isPosterMode -> if (isSelected) NuvioTheme.colors.SurfaceVariant else NuvioTheme.colors.BackgroundCard
+            isSelected -> Color.White
+            else -> Color(0xFF1A1B1E)
+        },
         animationSpec = NuvioMotion.mediumTween(),
         label = "seasonTabContainer"
     )
     val textColor by animateColorAsState(
         targetValue = when {
-            isFocused -> NuvioTheme.colors.OnSecondary
-            isSelected -> NuvioTheme.colors.TextPrimary
+            isSelected -> Color(0xFF0B0C0E)
+            isFocused -> Color.White
             else -> textSecondary
         },
         animationSpec = if (isFocused) snap() else NuvioMotion.mediumTween(),
@@ -430,7 +435,11 @@ private fun SeasonTab(
             shape = CardDefaults.shape(shape = tabShape),
             colors = CardDefaults.colors(
                 containerColor = containerColor,
-                focusedContainerColor = NuvioTheme.colors.Secondary
+                focusedContainerColor = when {
+                    isPosterMode -> NuvioTheme.colors.Secondary
+                    isSelected -> Color.White
+                    else -> Color(0xFF2E3035)
+                }
             ),
             border = if (isPosterMode && isSelected && !rowHasFocus) selectedPosterTabBorder else tabBorder,
             scale = tabScale

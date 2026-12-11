@@ -3731,15 +3731,8 @@ private fun PeopleSectionTabs(
         @Composable
         fun androidx.compose.foundation.layout.RowScope.renderTabs(items: List<PeopleTabItem>) {
             items.forEachIndexed { index, item ->
-                if (index > 0) {
-                    Spacer(
-                        modifier = Modifier
-                            .padding(horizontal = 10.dp)
-                            .width(1.dp)
-                            .height(16.dp)
-                            .background(NuvioTheme.colors.TextPrimary.copy(alpha = 0.45f))
-                    )
-                }
+                // NxS: pills like the rest of the app, no dividers between them.
+                if (index > 0) Spacer(modifier = Modifier.width(8.dp))
 
                 PeopleSectionTabButton(
                     label = item.label,
@@ -3806,27 +3799,30 @@ private fun PeopleSectionTabButton(
                 role = Role.Tab
                 this.selected = selected
             },
+        // NxS pills: the open section white, the one you're on lifted with a white ring.
+        shape = CardDefaults.shape(RoundedCornerShape(50)),
         colors = CardDefaults.colors(
-            containerColor = Color.Transparent,
-            focusedContainerColor = Color.Transparent
+            containerColor = if (selected) Color.White else Color(0xFF1A1B1E),
+            focusedContainerColor = if (selected) Color.White else Color(0xFF2E3035)
         ),
         border = CardDefaults.border(
             focusedBorder = Border(
-                border = BorderStroke(NuvioTheme.spacing.none, Color.Transparent),
-                shape = RoundedCornerShape(NuvioTheme.radii.xl)
+                border = BorderStroke(2.dp, Color.White),
+                inset = 3.dp,
+                shape = RoundedCornerShape(50)
             )
         ),
-        scale = CardDefaults.scale(focusedScale = 1.03f)
+        scale = CardDefaults.scale(focusedScale = 1.04f)
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
             color = when {
-                isFocused -> NuvioTheme.colors.TextPrimary
-                selected -> NuvioTheme.colors.TextPrimary.copy(alpha = 0.92f)
-                else -> NuvioTheme.colors.TextPrimary.copy(alpha = 0.55f)
+                selected -> Color(0xFF0B0C0E)
+                isFocused -> Color.White
+                else -> NuvioTheme.colors.TextPrimary.copy(alpha = 0.7f)
             },
-            modifier = Modifier.padding(horizontal = NuvioTheme.spacing.xxs, vertical = NuvioTheme.spacing.xxs)
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
         )
     }
 }
