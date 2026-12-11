@@ -99,7 +99,11 @@ data class LiveTvUiState(
     val orderableGroupIds: List<String> = emptyList(),
     val customGroups: List<ChannelGroup> = emptyList(),
     /** Where "back" and fallbacks go: All channels, or the first group when that's hidden. */
-    val defaultGroupId: String = ChannelGroup.ALL
+    val defaultGroupId: String = ChannelGroup.ALL,
+    /** NxS: the countries the playlist's groups are named by, with group counts (empty: none). */
+    val countries: List<Pair<String, Int>> = emptyList(),
+    /** NxS: the country whose groups are listed ([GroupCountry.ALL]: every group). */
+    val country: String = GroupCountry.ALL
 ) {
     fun rowKey(key: String?, rows: GuideStationRows? = selectedRows): String? =
         if (key == null || stations == null) key else rows?.representative?.get(stations.station(key)) ?: key
@@ -326,11 +330,11 @@ class LiveTvViewModel @Inject constructor(
             Triple(a, if (held != null) b.copy(recent = held) else b, c)
         },
         session.currentGroupId,
-        searchQuery,
+        combine(searchQuery, com.nuvio.tv.nxs.settings.NxsPrefs.liveCountry.flow) { q, c -> q to c },
         combine(hasSources, com.nuvio.tv.livetv.parental.ParentalControls.unlocked) { h, _ -> h },
         stationIndex
-    ) { (channels, user, s), groupIdRaw, query, hasSrc, stations ->
-        buildUi(channels, user, s, groupIdRaw, query, hasSrc, stations = stations.takeIf { s.groupDuplicateChannels })
+    ) { (channels, user, s), groupIdRaw, (query, country), hasSrc, stations ->
+        buildUi(channels, user, s, groupIdRaw, query, hasSrc, stations = stations.takeIf { s.groupDuplicateChannels }, country = country)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, LiveTvUiState())
 
     /** Channels by backup name (see [backupName]), worked out once for the whole app; null until then. */
@@ -1699,7 +1703,29 @@ class LiveTvViewModel @Inject constructor(
         // Reordering by hand means "my order" from now on.
         if (settings.value.groupSort != "custom") viewModelScope.launch { prefs.updateSettings { it.copy(groupSort = "custom") } }
         if (ids.isEmpty()) return
-        viewModelScope.launch { prefs.moveGroup(ids.first(), 0, ids) }
+        // NxS: with one country's groups listed, only those were reordered: put them back into
+        // the same places among every group, so the other countries' groups keep theirs.
+        val full = uiState.value.orderableGroupIds
+        val order = if (ids.size < full.size && full.containsAll(ids)) {
+            val moved = ids.toSet()
+            val next = ids.iterator()
+            full.map { if (it in moved) next.next() else it }
+        } else ids
+        viewModelScope.launch { prefs.moveGroup(order.first(), 0, order) }
+    }
+
+    /** NxS: picks the country whose groups the guide lists ([GroupCountry.ALL] for all). */
+    fun setCountry(country: String) = com.nuvio.tv.nxs.settings.NxsPrefs.liveCountry.set(country)
+
+    /**
+     * NxS: makes [channel]'s group listed (switching country if it's another country's), for
+     * jumping to a channel by its number from anywhere.
+     */
+    fun revealGroupOf(channel: LiveChannel) {
+        val ui = uiState.value
+        if (ui.countries.isEmpty() || ui.groups.any { it.id == channel.groupId }) return
+        val to = GroupCountry.parse(channel.group)?.country?.takeIf { c -> ui.countries.any { it.first == c } } ?: GroupCountry.OTHER
+        setCountry(if (ui.countries.any { it.first == to }) to else GroupCountry.ALL)
     }
 
     fun moveGroup(groupId: String, delta: Int) {
@@ -2157,7 +2183,12 @@ internal fun buildUi(
      * of falling back to All channels (thousands of cards on the home screen).
      */
     exactGroup: Boolean = false,
-    stations: GuideStations? = null
+    stations: GuideStations? = null,
+    /**
+     * NxS, the guide only: list one country's groups (the saved choice; "" = the default one).
+     * Null: every group (home rows and everything else).
+     */
+    country: String? = null
 ): LiveTvUiState {
     val visibility = liveTvChannelVisibility(channels, user, s)
     val notHidden = visibility.notHidden
@@ -2302,11 +2333,30 @@ internal fun buildUi(
         val (fav, rest) = orderedRegular.partition { it.id in user.favoriteGroups }
         fav.map { it.copy(favorite = true) } + rest
     }
-    groups += pinned
+    // NxS: one country's groups at a time (playlists that name their groups by country).
+    // Your own groups and starred groups always stay listed.
+    val split = if (country == null) null else GroupCountry.split(pinned.filter { it.sourceId != null }.map { it.id to it.title })
+    val countryShown = when {
+        split == null -> GroupCountry.ALL
+        country.isNullOrBlank() -> GroupCountry.defaultCountry(split.countries)
+        country == GroupCountry.ALL || split.countries.any { it.first == country } -> country
+        else -> GroupCountry.defaultCountry(split.countries)
+    }
+    val listedGroups = if (split == null || countryShown == GroupCountry.ALL) pinned else pinned.mapNotNull { g ->
+        val of = split.countryOf[g.id]
+        when {
+            g.sourceId == null || g.favorite -> g
+            countryShown == GroupCountry.OTHER -> if (of == null) g else null
+            of != countryShown -> null
+            // Within a country, "USA | SPORTS" reads "Sports".
+            else -> GroupCountry.parse(g.title)?.let { g.copy(title = GroupCountry.prettyRest(it.rest)) } ?: g
+        }
+    }
+    groups += listedGroups
 
     val defaultGroupId = when {
         s.showAllChannelsGroup -> ChannelGroup.ALL
-        pinned.isNotEmpty() -> pinned.first().id
+        listedGroups.isNotEmpty() -> listedGroups.first().id
         s.showFavoritesGroup -> ChannelGroup.FAVORITES
         else -> ChannelGroup.ALL
     }
@@ -2350,7 +2400,9 @@ internal fun buildUi(
         searchQuery = query,
         orderableGroupIds = pinned.map { it.id },
         customGroups = custom,
-        defaultGroupId = defaultGroupId
+        defaultGroupId = defaultGroupId,
+        countries = split?.countries.orEmpty(),
+        country = countryShown
     )
 }
 

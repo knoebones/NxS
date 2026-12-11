@@ -518,6 +518,8 @@ private fun LiveTvGuideScreenBody(
     var infoFromMenu by remember { mutableStateOf(false) }
     var menuOnInfo by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
+    // NxS: choosing which country's groups to list.
+    var countryPickerOpen by remember { mutableStateOf(false) }
     // Shows search: the words searched for while its results are open, and kept while one of
     // them is open in Information (Back there goes back to the results).
     var showsQuery by remember { mutableStateOf<String?>(null) }
@@ -704,6 +706,8 @@ private fun LiveTvGuideScreenBody(
                 row = idx
             } else {
                 viewModel.channelByNumber(n)?.let { target ->
+                    // NxS: another country's channel: list that country's groups first.
+                    viewModel.revealGroupOf(target)
                     viewModel.selectGroup(ui.groupFor(target))
                     highlightKey = target.key
                 }
@@ -1230,7 +1234,7 @@ private fun LiveTvGuideScreenBody(
         enabled = !fullscreen && !fullscreenComing && gridFocused && !groupsOpen &&
             !visibilityMode && !reorderActive && !groupReorderMode && !favoritesMode && !copyPickMode &&
             !copyTargetPicker && copyPickerFor == null && pinGroup == null && menuTarget == null &&
-            !guideGearOpen && manualRecordingFor == null && infoTarget == null && stationPicker == null && !searchOpen &&
+            !guideGearOpen && manualRecordingFor == null && infoTarget == null && stationPicker == null && !searchOpen && !countryPickerOpen &&
             textPrompt == null && groupMenu == null && playlistMenu == null && !epgListsOpen
     ) { action ->
         lastKeyAt = System.currentTimeMillis()
@@ -1249,8 +1253,8 @@ private fun LiveTvGuideScreenBody(
                 true
             }
             RemoteAction.SEARCH -> {
-                LiveTvSearchBridge.origin.value = LiveTvSearchBridge.GUIDE
-                onOpenNuvioSearch()
+                // NxS: search the channels (and shows in the guide) right here.
+                searchOpen = true
                 true
             }
             RemoteAction.PAGE_UP -> { moveRow(-8); true }
@@ -1445,6 +1449,9 @@ private fun LiveTvGuideScreenBody(
                     onVisibilityFocus = { groupVisibilityFocus = it },
                     jumpTo = groupJump,
                     onJumped = { groupJump = null },
+                    // NxS: the country whose groups are listed (playlists that name groups by country).
+                    countryLabel = if (ui.countries.isNotEmpty() && groupVisibilityList == null && !groupReorderMode) GroupCountry.label(ui.country) else null,
+                    onCountryClick = { countryPickerOpen = true },
                     onVisibilityDone = ::finishGroupVisibility,
                     savingVisibility = savingGroupVisibility,
                     playlistNames = playlistNames,
@@ -1516,8 +1523,8 @@ private fun LiveTvGuideScreenBody(
                             pinGroup = g
                             pinWrong = false
                         } else if (g.id == ChannelGroup.SEARCH) {
-                            LiveTvSearchBridge.origin.value = LiveTvSearchBridge.GUIDE
-                            onOpenNuvioSearch()
+                            // NxS: channel search, over the guide.
+                            searchOpen = true
                         } else {
                             if (g.id != ui.selectedGroupId) {
                                 viewModel.selectGroup(g.id)
@@ -1884,7 +1891,7 @@ private fun LiveTvGuideScreenBody(
                                         focusedChannel?.let { menuOnInfo = false; menuTarget = MenuTarget(it, focusedBlock) }
                                         true
                                     }
-                                            event.key == Key.Search -> { LiveTvSearchBridge.origin.value = LiveTvSearchBridge.GUIDE; onOpenNuvioSearch(); true }
+                                            event.key == Key.Search -> { searchOpen = true; true }
                                     code in android.view.KeyEvent.KEYCODE_0..android.view.KeyEvent.KEYCODE_9 -> {
                                         if (numberBuffer.length < 5) numberBuffer += (code - android.view.KeyEvent.KEYCODE_0).toString()
                                         true
@@ -2518,7 +2525,7 @@ private fun LiveTvGuideScreenBody(
                 streamProgram = if (target.block?.program?.channelNameSchedule != null) null
                     else target.block?.program ?: viewModel.currentProgram(target.channel.key),
                 onFindInNuvio = { p -> menuTarget = null; findInNuvio(p, target.channel) },
-                onSearch = { menuTarget = null; LiveTvSearchBridge.origin.value = LiveTvSearchBridge.GUIDE; onOpenNuvioSearch() },
+                onSearch = { menuTarget = null; searchOpen = true },
                 onRefresh = { menuTarget = null; viewModel.refresh() },
                 onGuideDisplay = { menuTarget = null; guideGearOpen = true },
                 onSettings = { menuTarget = null; onOpenSettings() }
@@ -2851,6 +2858,23 @@ private fun LiveTvGuideScreenBody(
                     infoTarget = MenuTarget(ch, GuideBlock(p.startMs, p.stopMs, p))
                 },
                 onDismiss = { showsQuery = null }
+            )
+        }
+        if (countryPickerOpen) {
+            CountryPickerDialog(
+                countries = ui.countries,
+                current = ui.country,
+                onDismiss = { countryPickerOpen = false },
+                onPick = { c ->
+                    countryPickerOpen = false
+                    viewModel.setCountry(c)
+                    // Back on the groups list, at the top of that country's groups.
+                    scope.launch {
+                        delay(120)
+                        runCatching { groupsListState.scrollToItem(0) }
+                        runCatching { groupsFocus.requestFocus() }
+                    }
+                }
             )
         }
         if (searchOpen) {
@@ -3746,7 +3770,10 @@ private fun GroupColumn(
     /** Done with [jumpTo] (so opening the list later doesn't jump again). */
     onJumped: () -> Unit = {},
     /** Height of a group tile: the same as a channel tile, so the two lists line up. */
-    tileHeight: Dp = 32.dp
+    tileHeight: Dp = 32.dp,
+    /** NxS: the country whose groups are listed, shown under Search (null: no country choice). */
+    countryLabel: String? = null,
+    onCountryClick: () -> Unit = {}
 ) {
     var focusedGroupId by remember { mutableStateOf<String?>(null) }
     // The row (group id, or "header:<playlist>") that has focus, and whether Search has it.
@@ -3911,6 +3938,16 @@ private fun GroupColumn(
                 modifier = Modifier.padding(bottom = 4.dp).then(if (searchFocusRequester != null) Modifier.focusRequester(searchFocusRequester) else Modifier),
                 onFocusChange = { searchFocused = it },
                 onClick = { onSelect(searchGroup) }
+            )
+        }
+        // NxS: which country's groups are listed. Up/Down from here move normally (it isn't one
+        // of the list's rows), Left goes up to Search like the rows do.
+        if (countryLabel != null) {
+            CountryChip(
+                label = countryLabel,
+                modifier = Modifier.padding(bottom = 6.dp),
+                onFocused = { focusedKey = "country"; focusedGroupId = null },
+                onClick = onCountryClick
             )
         }
         // With more than one playlist, each playlist's groups sit under its own heading,
@@ -4093,7 +4130,7 @@ private fun GroupSearchButton(modifier: Modifier, onFocusChange: (Boolean) -> Un
     ) {
         Icon(Icons.Default.Search, contentDescription = null, tint = colors.text, modifier = Modifier.size(gdp(16f)))
         Spacer(Modifier.width(8.dp))
-        LiveText("Search", color = colors.text, size = gsp(13f), weight = FontWeight.Medium)
+        LiveText("Search channels", color = colors.text, size = gsp(13f), weight = FontWeight.Medium)
     }
 }
 
@@ -4112,28 +4149,19 @@ private fun GroupItem(
     onLongClick: (() -> Unit)?
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(liveCorner())
-    // Tiles like the channel rows; the group on screen is tinted, with a thin accent outline.
-    val colors = liveCellColors(
-        focused = focused,
-        idle = if (selected) NuvioTheme.colors.FocusBackground else guideSurface(),
-        idleText = if (selected) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary
-    )
+    val shape = RoundedCornerShape(10.dp)
+    // NxS: the group you're on is white with dark text; the group showing is a lifted grey.
+    val colors = when {
+        focused -> LiveCellColors(Color.White, Color.White, Color(0xFF0B0C0E))
+        selected -> LiveCellColors(Color(0xFF2E3035), Color.Transparent, Color.White)
+        else -> LiveCellColors(Color.Transparent, Color.Transparent, Color(0xFFE6E7EA))
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(tileHeight)
             .clip(shape)
             .background(colors.background)
-            .border(
-                if (focused) 2.dp else 1.dp,
-                when {
-                    focused -> colors.border
-                    selected -> NuvioTheme.colors.Secondary.copy(alpha = 0.8f)
-                    else -> GuideGlassEdge
-                },
-                shape
-            )
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused()
@@ -4168,7 +4196,7 @@ private fun GroupItem(
                 modifier = Modifier.size(gdp(16f))
             )
         } else if (group.locked) {
-            Icon(Icons.Default.Lock, contentDescription = "Locked", tint = focusedSecondaryTextColor(focused), modifier = Modifier.size(gdp(14f)))
+            Icon(Icons.Default.Lock, contentDescription = "Locked", tint = (if (focused) Color(0xFF3A3D44) else Color(0xFF8A8E95)), modifier = Modifier.size(gdp(14f)))
         } else if (moving) {
             LiveText("⇅", color = colors.text, size = gsp(16f), weight = FontWeight.Bold)
         } else {
@@ -4182,7 +4210,7 @@ private fun GroupItem(
             }
             if (showCount && group.id != ChannelGroup.SEARCH) {
                 if (group.favorite) Spacer(Modifier.width(6.dp))
-                LiveText(group.count.toString(), color = focusedSecondaryTextColor(focused), size = gsp(12f))
+                LiveText(group.count.toString(), color = (if (focused) Color(0xFF3A3D44) else Color(0xFF8A8E95)), size = gsp(12f))
             }
         }
     }

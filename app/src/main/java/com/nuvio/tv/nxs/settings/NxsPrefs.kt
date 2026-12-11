@@ -76,13 +76,15 @@ object NxsPrefs {
      * Netflix always uses Netflix's own official Top 10 when it's available.
      */
     val trendingSource = StringPref("trending_source", "trakt")
+    /** Live TV: the country whose groups the guide lists ("" = the USA, or the biggest; "ALL"). */
+    val liveCountry = StringPref("live_country", "")
 
     private val all = listOf(
         showContinueWatching, showServices, showTopTen, showPopularMovies, showPopularShows,
         trailersOn, trailerSound, heroFollowsFocus, startOnPlay, detailsTrailerAuto,
         serviceBadges, cardTags, titledArtwork, useInstalledBanners
     )
-    private val allStrings = listOf(trailerStart, hiddenServices, region, trendingSource)
+    private val allStrings = listOf(trailerStart, hiddenServices, region, trendingSource, liveCountry)
 
     fun init(context: Context) {
         if (prefs != null) return
