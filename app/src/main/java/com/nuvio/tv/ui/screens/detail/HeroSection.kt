@@ -47,6 +47,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.tv.material3.Border
@@ -162,6 +163,7 @@ fun HeroContentSection(
         !meta.logo.isNullOrBlank() &&
             !logoLoadFailed &&
             !(isTrailerPlaying && hideLogoDuringTrailer)
+    val heroDescriptionFocus = remember { FocusRequester() }
     val libraryAddPainter = rememberRawSvgPainter(rawIconRes = com.nuvio.tv.R.raw.library_add_plus)
     val trailerPainter = rememberRawSvgPainter(rawIconRes = com.nuvio.tv.R.raw.trailer_play_button)
     val strCreator = stringResource(R.string.hero_creator)
@@ -181,7 +183,7 @@ fun HeroContentSection(
 
     // Animate logo properties for trailer mode
     val logoHeight by animateDpAsState(
-        targetValue = if (isTrailerPlaying) 60.dp else 100.dp,
+        targetValue = if (isTrailerPlaying) 60.dp else 112.dp,
         animationSpec = tween(600),
         label = "logoHeight"
     )
@@ -191,7 +193,7 @@ fun HeroContentSection(
         label = "logoPadding"
     )
     val logoMaxWidth by animateFloatAsState(
-        targetValue = if (isTrailerPlaying) 0.25f else 0.4f,
+        targetValue = if (isTrailerPlaying) 0.25f else 0.42f,
         animationSpec = tween(600),
         label = "logoWidth"
     )
@@ -218,6 +220,22 @@ fun HeroContentSection(
                 .padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.lg),
             verticalArrangement = Arrangement.Bottom
         ) {
+            // NxS: a small gold MOVIE / SERIES label above the title, as on Home's hero.
+            AnimatedVisibility(
+                visible = !isTrailerPlaying,
+                enter = fadeIn(tween(NuvioMotion.tokens.durations.overlay)),
+                exit = fadeOut(tween(NuvioMotion.tokens.durations.overlay))
+            ) {
+                Text(
+                    text = if (isSeriesApi) "SERIES" else "MOVIE",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        letterSpacing = 2.2.sp
+                    ),
+                    color = Color(0xFFF2C98A),
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+            }
             // Logo/Title — always visible during trailer, animates size
             if (shouldShowLogo) {
                 AsyncImage(
@@ -267,7 +285,43 @@ fun HeroContentSection(
                 enter = fadeIn(tween(NuvioMotion.tokens.durations.overlay)),
                 exit = fadeOut(tween(NuvioMotion.tokens.durations.overlay))
             ) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalHeroUp provides if (meta.description.isNullOrBlank()) FocusRequester.Cancel else heroDescriptionFocus
+                ) {
                 Column {
+                    // NxS: info first (like Prime / Apple TV), then the description, then buttons.
+                    MetaInfoRow(
+                        meta = meta,
+                        hideImdbRating = hideMetaInfoImdb,
+                        showFullReleaseDate = showFullReleaseDate,
+                        tmdbRating = tmdbRating
+                    )
+                    // Picture and sound formats from your add-ons' streams (4K, Dolby Vision, Atmos…).
+                    com.nuvio.tv.nxs.details.NxsStreamBadges(
+                        type = meta.apiType,
+                        videoId = if (isSeriesApi) nextToWatch?.nextVideoId else meta.id,
+                        season = if (isSeriesApi) nextToWatch?.nextSeason else null,
+                        episode = if (isSeriesApi) nextToWatch?.nextEpisode else null,
+                        contentId = meta.id,
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    meta.description?.let { description ->
+                        SynopsisDescription(
+                            description = description,
+                            onShowFullDescription = onShowFullDescription,
+                            // NxS: the description now sits above the buttons.
+                            maxLines = 3,
+                            focusRequester = heroDescriptionFocus,
+                            downFocusRequester = playButtonFocusRequester,
+                            onFocused = onHeroActionFocused,
+                            onTruncationChanged = onTruncationChanged,
+                            modifier = Modifier
+                                .fillMaxWidth(0.6f)
+                                .padding(bottom = NuvioTheme.spacing.md)
+                        )
+                    }
+
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
                         verticalAlignment = Alignment.CenterVertically
@@ -398,25 +452,7 @@ fun HeroContentSection(
                         Spacer(modifier = Modifier.height(14.dp))
                     }
 
-                    meta.description?.let { description ->
-                        SynopsisDescription(
-                            description = description,
-                            onShowFullDescription = onShowFullDescription,
-                            upFocusRequester = playButtonFocusRequester,
-                            onFocused = onHeroActionFocused,
-                            onTruncationChanged = onTruncationChanged,
-                            modifier = Modifier
-                                .fillMaxWidth(0.6f)
-                                .padding(bottom = NuvioTheme.spacing.md)
-                        )
-                    }
-
-                    MetaInfoRow(
-                        meta = meta,
-                        hideImdbRating = hideMetaInfoImdb,
-                        showFullReleaseDate = showFullReleaseDate,
-                        tmdbRating = tmdbRating
-                    )
+                }
                 }
             }
         }
@@ -435,6 +471,7 @@ internal fun PlayButton(
     restoreFocusToken: Int = 0,
     onFocusRestored: () -> Unit = {}
 ) {
+    val heroUp = LocalHeroUp.current
     var longPressTriggered by remember { mutableStateOf(false) }
     val longPressKeyTracker = rememberLongPressKeyTracker()
     val playFallbackLabel = stringResource(R.string.hero_play)
@@ -494,7 +531,7 @@ internal fun PlayButton(
                 }
                 false
             }
-            .focusProperties { up = FocusRequester.Cancel }
+            .focusProperties { up = heroUp }
             .then(
                 if (text == null) {
                     Modifier.semantics { this.contentDescription = playFallbackLabel }
@@ -508,16 +545,17 @@ internal fun PlayButton(
             contentColor = androidx.compose.ui.graphics.Color.Black,
             focusedContentColor = androidx.compose.ui.graphics.Color.Black
         ),
+        // NxS: the big white button with soft corners, as on Home's hero.
         shape = ButtonDefaults.shape(
-            shape = RoundedCornerShape(NuvioTheme.spacing.xxl)
+            shape = RoundedCornerShape(12.dp)
         ),
         border = ButtonDefaults.border(
             focusedBorder = Border(
                 border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                shape = RoundedCornerShape(NuvioTheme.spacing.xxl)
+                shape = RoundedCornerShape(12.dp)
             )
         ),
-        contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xl, vertical = 14.dp)
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -541,7 +579,10 @@ internal fun PlayButton(
             ) {
                 Text(
                     text = text ?: "",
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
                 )
             }
         }
@@ -557,6 +598,7 @@ private fun ActionIconButtonPainter(
     onFocused: () -> Unit = {},
     enabled: Boolean = true
 ) {
+    val heroUp = LocalHeroUp.current
     IconButton(
         onClick = onClick,
         enabled = enabled,
@@ -565,12 +607,13 @@ private fun ActionIconButtonPainter(
             .onFocusChanged { state ->
                 if (state.isFocused) onFocused()
             }
-            .focusProperties { up = FocusRequester.Cancel },
+            .focusProperties { up = heroUp },
+        // NxS: round glass buttons that turn white when you're on them.
         colors = IconButtonDefaults.colors(
-            containerColor = NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = NuvioTheme.colors.Secondary,
-            contentColor = NuvioTheme.colors.TextPrimary,
-            focusedContentColor = NuvioTheme.colors.OnSecondary
+            containerColor = Color.White.copy(alpha = 0.16f),
+            focusedContainerColor = Color.White,
+            contentColor = Color.White,
+            focusedContentColor = Color(0xFF0B0C0E)
         ),
         border = IconButtonDefaults.border(
             focusedBorder = Border(
@@ -608,6 +651,7 @@ private fun ActionIconButton(
     onFocused: () -> Unit = {},
     focusRequester: FocusRequester? = null
 ) {
+    val heroUp = LocalHeroUp.current
     var longPressTriggered by remember { mutableStateOf(false) }
     val longPressKeyTracker = rememberLongPressKeyTracker()
 
@@ -658,7 +702,7 @@ private fun ActionIconButton(
                 }
                 false
             }
-            .focusProperties { up = FocusRequester.Cancel }
+            .focusProperties { up = heroUp }
             .semantics {
                 if (toggleable) {
                     role = Role.Checkbox
@@ -666,10 +710,10 @@ private fun ActionIconButton(
                 }
             },
         colors = IconButtonDefaults.colors(
-            containerColor = if (selected) selectedContainerColor else NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = NuvioTheme.colors.Secondary,
-            contentColor = if (selected) selectedContentColor else NuvioTheme.colors.TextPrimary,
-            focusedContentColor = NuvioTheme.colors.OnSecondary
+            containerColor = if (selected) selectedContainerColor else Color.White.copy(alpha = 0.16f),
+            focusedContainerColor = Color.White,
+            contentColor = if (selected) selectedContentColor else Color.White,
+            focusedContentColor = Color(0xFF0B0C0E)
         ),
         border = IconButtonDefaults.border(
             focusedBorder = Border(
@@ -1008,3 +1052,6 @@ private fun MetaInfoDivider() {
         color = NuvioTheme.extendedColors.textTertiary
     )
 }
+
+/** NxS: where Up goes from the hero's buttons (the description above them, when there is one). */
+internal val LocalHeroUp = androidx.compose.runtime.compositionLocalOf { FocusRequester.Cancel }
