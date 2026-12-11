@@ -13,6 +13,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -136,21 +137,32 @@ fun NxsSearchOverlay(
     onOpenTitle: (NxsTitle) -> Unit,
     onOpenFullSearch: () -> Unit
 ) {
-    AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
+    // Opening a title closes the panel at once (no slide-out), so the details page gets the
+    // cursor straight away and isn't left waiting behind a panel that's still on its way out.
+    var instant by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) { if (visible) instant = false }
+    val exitPanel = if (instant) androidx.compose.animation.ExitTransition.None else slideOutHorizontally { -it } + fadeOut()
+    AnimatedVisibility(visible = visible, enter = fadeIn(), exit = if (instant) androidx.compose.animation.ExitTransition.None else fadeOut()) {
         Box(Modifier.fillMaxSize().background(Color(0x8C000000)))
     }
     AnimatedVisibility(
         visible = visible,
         enter = slideInHorizontally { -it } + fadeIn(),
-        exit = slideOutHorizontally { -it } + fadeOut()
+        exit = exitPanel
     ) {
-        SearchPanel(onClose, onOpenTitle, onOpenFullSearch)
+        SearchPanel(
+            open = visible,
+            onClose = onClose,
+            onOpenTitle = { title -> instant = true; onOpenTitle(title) },
+            onOpenFullSearch = { instant = true; onOpenFullSearch() }
+        )
     }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun SearchPanel(
+    open: Boolean,
     onClose: () -> Unit,
     onOpenTitle: (NxsTitle) -> Unit,
     onOpenFullSearch: () -> Unit
@@ -162,10 +174,15 @@ private fun SearchPanel(
     val keyboard = LocalSoftwareKeyboardController.current
     var fieldFocused by remember { mutableStateOf(false) }
 
-    BackHandler { onClose() }
+    BackHandler(enabled = open) { onClose() }
     LaunchedEffect(Unit) {
-        delay(120)
-        runCatching { fieldFocus.requestFocus() }
+        // Into the search bar as soon as the panel is on screen (tried again in case the first
+        // frame isn't laid out yet), so nothing behind it gets the cursor.
+        repeat(5) {
+            runCatching { fieldFocus.requestFocus() }
+            delay(40)
+            if (fieldFocused) return@LaunchedEffect
+        }
     }
 
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -187,6 +204,10 @@ private fun SearchPanel(
 
     Column(
         modifier = Modifier
+            // While Search is open the cursor can't leave the panel, so the page behind it
+            // never moves. (Once it's closing, the trap lets go so the next page gets the cursor.)
+            .focusProperties { onExit = { if (open) cancelFocusChange() } }
+            .focusGroup()
             .fillMaxHeight()
             .width(480.dp)
             .background(Color(0xF00E0F13))

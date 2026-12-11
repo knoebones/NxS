@@ -1,0 +1,42 @@
+# Copies Netflix's official weekly Top 10 (netflix.com/tudum/top10, published every Tuesday) into
+# a small file the app reads: release "top10", asset top10-netflix.json (newest week, every
+# country). Runs daily so the app has the new list within a day; no secrets needed.
+name: Netflix Top 10 data
+
+on:
+  schedule:
+    - cron: '37 22 * * *'
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - '.github/workflows/top10.yml'
+      - '.github/scripts/netflix_top10.py'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: top10
+  cancel-in-progress: true
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Netflix's Top 10 data
+        run: |
+          curl -sSfL --retry 3 -A "Mozilla/5.0 (NxS Top 10 job; github.com/knoebones/NxS)" \
+            -o countries.tsv https://www.netflix.com/tudum/top10/data/all-weeks-countries.tsv
+          ls -l countries.tsv
+          head -2 countries.tsv
+      - name: Keep the newest week
+        run: python3 .github/scripts/netflix_top10.py countries.tsv top10-netflix.json
+      - name: Publish for the app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view top10 >/dev/null 2>&1 || gh release create top10 --prerelease --title "Top 10 data" \
+            --notes "Data for NxS: Netflix's official weekly Top 10 (from netflix.com/tudum/top10), refreshed daily. Not an app release."
+          gh release upload top10 top10-netflix.json --clobber

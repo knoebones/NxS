@@ -3092,6 +3092,7 @@ private fun NxsTopNavScaffold(
     var barHasFocus by remember { mutableStateOf(false) }
     // NxS Search slides in over the page (opened from the magnifier in the tabs).
     var searchOpen by remember { mutableStateOf(false) }
+    val searchFocusManager = LocalFocusManager.current
     // Picking a tab keeps you on the tabs: pages that select something of their own when they
     // open (Library's filters, Home's Play) don't pull the cursor down. For a moment after the
     // click the tab takes focus back; any key you press ends that, so you move only yourself.
@@ -3306,6 +3307,8 @@ private fun NxsTopNavScaffold(
             },
             onOpenTitle = { title ->
                 searchOpen = false
+                // Let go of the cursor so the details page takes it as it opens.
+                runCatching { searchFocusManager.clearFocus(force = true) }
                 navController.navigate(
                     Screen.Detail.createRoute(
                         itemId = title.detailId,
@@ -3316,6 +3319,7 @@ private fun NxsTopNavScaffold(
             },
             onOpenFullSearch = {
                 searchOpen = false
+                runCatching { searchFocusManager.clearFocus(force = true) }
                 navigateToDrawerRoute(navController, currentRoute, Screen.Search.route)
             }
         )

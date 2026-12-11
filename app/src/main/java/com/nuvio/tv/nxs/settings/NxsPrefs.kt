@@ -70,13 +70,19 @@ object NxsPrefs {
     val useInstalledBanners = BoolPref("installed_banners", true)
     /** Two-letter country for what's streaming where; blank = the TV's own country. */
     val region = StringPref("region", "")
+    /**
+     * Where trending rows and the non-Netflix Top 10s come from: "trakt" (what Trakt's mostly-US
+     * viewers are watching now) or "tmdb" (most popular titles on the country's services).
+     * Netflix always uses Netflix's own official Top 10 when it's available.
+     */
+    val trendingSource = StringPref("trending_source", "trakt")
 
     private val all = listOf(
         showContinueWatching, showServices, showTopTen, showPopularMovies, showPopularShows,
         trailersOn, trailerSound, heroFollowsFocus, startOnPlay, detailsTrailerAuto,
         serviceBadges, cardTags, titledArtwork, useInstalledBanners
     )
-    private val allStrings = listOf(trailerStart, hiddenServices, region)
+    private val allStrings = listOf(trailerStart, hiddenServices, region, trendingSource)
 
     fun init(context: Context) {
         if (prefs != null) return

@@ -120,7 +120,10 @@ class NxsHomeViewModel @Inject constructor(
         refresh()
         // A different country in Settings means different streaming catalogs: load them afresh.
         viewModelScope.launch {
-            com.nuvio.tv.nxs.settings.NxsPrefs.region.flow.drop(1).collect {
+            kotlinx.coroutines.flow.merge(
+                com.nuvio.tv.nxs.settings.NxsPrefs.region.flow.drop(1),
+                com.nuvio.tv.nxs.settings.NxsPrefs.trendingSource.flow.drop(1)
+            ).collect {
                 catalog.clearMemory()
                 _state.update { it.copy(badges = emptyMap()) }
                 refresh()

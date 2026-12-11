@@ -55,6 +55,7 @@ internal fun NxsAppSettingsContent(
     val hiddenRaw by NxsPrefs.hiddenServices.flow.collectAsStateWithLifecycle()
     val banners by NxsPrefs.useInstalledBanners.flow.collectAsStateWithLifecycle()
     val region by NxsPrefs.region.flow.collectAsStateWithLifecycle()
+    val trendingSource by NxsPrefs.trendingSource.flow.collectAsStateWithLifecycle()
     val showClassic by NxsClassicSettings.flow(context).collectAsStateWithLifecycle()
     val hidden = NxsPrefs.hiddenServiceKeys(hiddenRaw)
     val startChoice = runCatching { NxsPrefs.TrailerStart.valueOf(trailerStart) }.getOrDefault(NxsPrefs.TrailerStart.NORMAL)
@@ -152,7 +153,7 @@ internal fun NxsAppSettingsContent(
                         onToggle = { NxsPrefs.showServices.set(!services) }
                     )
                     SettingsToggleRow(
-                        title = "Top 10 shows today",
+                        title = "Trending shows",
                         subtitle = null,
                         checked = top,
                         onToggle = { NxsPrefs.showTopTen.set(!top) }
@@ -251,6 +252,24 @@ internal fun NxsAppSettingsContent(
                                     label = label,
                                     selected = region == code,
                                     onClick = { NxsPrefs.region.set(code) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "top10source") {
+                    SettingsGroupCard(
+                        title = "Top 10s & trending",
+                        subtitle = "Netflix always uses Netflix's own official Top 10 (it updates weekly). " +
+                            "The other services don't publish one, so their rows show what's trending, from:"
+                    ) {
+                        ChipRow {
+                            items(listOf("trakt" to "Trakt: what US viewers are watching", "tmdb" to "TMDB: most popular on US services"), key = { it.first }) { (code, label) ->
+                                SettingsChoiceChip(
+                                    label = label,
+                                    selected = trendingSource == code,
+                                    onClick = { NxsPrefs.trendingSource.set(code) }
                                 )
                             }
                         }

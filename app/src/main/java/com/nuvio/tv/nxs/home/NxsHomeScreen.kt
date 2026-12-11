@@ -299,7 +299,7 @@ fun NxsHomeScreen(
                 }
                 if (shownTopTen.isNotEmpty()) {
                     item(key = "top10") {
-                        RowSection(if (com.nuvio.tv.nxs.settings.NxsPrefs.region.value.ifBlank { "US" } == "US") "Top 10 shows in the US today" else "Top 10 shows today") {
+                        RowSection(if (com.nuvio.tv.nxs.settings.NxsPrefs.region.value.ifBlank { "US" } == "US") "Trending shows in the US" else "Trending shows") {
                             itemsIndexed(shownTopTen, key = { _, t -> t.key }) { index, title ->
                                 Row(verticalAlignment = Alignment.Bottom) {
                                     NxsText(
@@ -474,7 +474,7 @@ private fun HeroInfo(
             rank?.let {
                 // Like Prime's "#1 in the US" (the Top 10 is US-based unless another country is chosen).
                 val usa = com.nuvio.tv.nxs.settings.NxsPrefs.region.value.ifBlank { "US" } == "US"
-                NxsText(if (usa) "#$it in the US today" else "#$it in TV today", NxsType.meta.copy(fontWeight = FontWeight.Bold), color = NxsColors.Green)
+                NxsText(if (usa) "#$it trending in the US" else "#$it trending", NxsType.meta.copy(fontWeight = FontWeight.Bold), color = NxsColors.Green)
             }
             hero.rating?.let { NxsText("★ ${"%.1f".format(it)}", NxsType.meta, color = if (rank == null) NxsColors.Green else NxsColors.TextSecondary) }
             hero.year?.let { NxsText(it, NxsType.meta) }

@@ -35,7 +35,9 @@ data class NxsTitle(
     /** Release or first-air date, "YYYY-MM-DD". */
     val released: String? = null,
     /** IMDb id once looked up (opens details faster; add-ons know it best). */
-    val imdbId: String? = null
+    val imdbId: String? = null,
+    /** Original language ("en", "hi"…), to keep top-ups to what US viewers mostly watch. */
+    val language: String? = null
 ) {
     /** Out in the last 45 days. */
     val isNew: Boolean
@@ -86,7 +88,7 @@ data class NxsRow(
  */
 @Singleton
 class NxsCatalogRepository @Inject constructor(
-    okHttpClient: okhttp3.OkHttpClient,
+    private val okHttpClient: okhttp3.OkHttpClient,
     moshi: com.squareup.moshi.Moshi,
     @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context
 ) {
@@ -261,23 +263,122 @@ class NxsCatalogRepository @Inject constructor(
         }
     }
 
-    /** Today's trending movies or shows on TMDB (first three pages), most trending first. */
-    private suspend fun trendingIds(type: String): List<TmdbDiscoverResult> = cached("trending:$type") {
-        coroutineScope {
-            (1..3).map { page -> async { load { tmdbApi.getTrendingToday(type, key, page) } } }.awaitAll().flatten()
+    /**
+     * What's trending right now, as TMDB ids, most trending first. From Trakt (what its viewers,
+     * mostly in the US, are watching right now) unless TMDB is chosen in Settings. TMDB's own
+     * "trending" list is worldwide, so it isn't used: TMDB mode ranks by popularity on the
+     * country's services instead (an empty list here).
+     */
+    private suspend fun trendingIds(type: String): List<Int> = cached("trending:$type:${trendingSource()}") {
+        if (trendingSource() == "trakt") traktTrending(type) else emptyList()
+    }
+
+    private fun trendingSource(): String = com.nuvio.tv.nxs.settings.NxsPrefs.trendingSource.value
+
+    /** Trakt's trending movies or shows (two pages of 100), as TMDB ids. */
+    private suspend fun traktTrending(type: String): List<Int> {
+        val clientId = com.nuvio.tv.BuildConfig.TRAKT_CLIENT_ID
+        if (clientId.isBlank()) return emptyList()
+        val kind = if (type == "movie") "movies" else "shows"
+        val item = if (type == "movie") "movie" else "show"
+        return coroutineScope {
+            (1..2).map { page ->
+                async {
+                    val body = getText("https://api.trakt.tv/$kind/trending?limit=100&page=$page") {
+                        header("trakt-api-version", "2")
+                        header("trakt-api-key", clientId)
+                    } ?: return@async emptyList<Int>()
+                    runCatching {
+                        val arr = org.json.JSONArray(body)
+                        (0 until arr.length()).mapNotNull { i ->
+                            arr.optJSONObject(i)?.optJSONObject(item)?.optJSONObject("ids")
+                                ?.optInt("tmdb", 0)?.takeIf { it > 0 }
+                        }
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten().distinct()
         }
     }
 
-    /** Today's trending titles that are streaming in the chosen country, most trending first. */
-    private suspend fun trendingHere(type: String): List<TmdbDiscoverResult> {
-        val pool = streamingPool(type)
-        val here = pool.map { it.id }.toSet()
-        val trending = trendingIds(type)
-        val trendingHere = trending.filter { it.id in here }
-        val seen = trendingHere.map { it.id }.toSet()
-        // Topped up with the country's most popular, so the row is always full.
-        return trendingHere + pool.filter { it.id !in seen }
+    /** A plain GET (on a background thread), or null if it fails. */
+    private suspend fun getText(url: String, extra: okhttp3.Request.Builder.() -> Unit = {}): String? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                kotlinx.coroutines.withTimeout(15_000) {
+                    val request = okhttp3.Request.Builder().url(url).apply(extra).build()
+                    okHttpClient.newCall(request).execute().use { response ->
+                        if (response.isSuccessful) response.body?.string() else {
+                            Log.w(TAG, "GET $url -> ${response.code}"); null
+                        }
+                    }
+                }
+            }.onFailure { Log.w(TAG, "GET $url failed: ${it.message}") }.getOrNull()
+        }
+
+    /**
+     * Ranks [pool] (titles streaming here) by what's trending, then tops it up with the most
+     * popular of the rest. In the US the top-up keeps to English-language titles, so a worldwide
+     * popularity spike doesn't fill a US list with titles few people here are watching.
+     */
+    private fun <T> rankByTrending(pool: List<T>, trending: List<Int>, id: (T) -> Int, language: (T) -> String?): List<T> {
+        val byId = pool.associateBy(id)
+        val ranked = trending.mapNotNull { byId[it] }
+        val seen = ranked.map(id).toSet()
+        val rest = pool.filter { id(it) !in seen }
+        val topUp = if (region == "US") rest.filter { language(it) == "en" } + rest.filter { language(it) != "en" } else rest
+        return ranked + topUp
     }
+
+    /** Trending titles that are streaming in the chosen country, most trending first. */
+    private suspend fun trendingHere(type: String): List<TmdbDiscoverResult> =
+        rankByTrending(streamingPool(type), trendingIds(type), { it.id }, { it.originalLanguage })
+
+    // ------------------------------------------------------------------ Netflix's official Top 10
+
+    /** One week of Netflix's official Top 10 for a country: titles in rank order. */
+    private data class NetflixWeek(val weekStart: String, val weekEnd: String, val movies: List<String>, val shows: List<String>)
+
+    /**
+     * Netflix's official weekly Top 10 for the chosen country. Netflix publishes it at
+     * netflix.com/tudum/top10; a small job in the NxS repository copies the newest week into a
+     * tiny file (top10-netflix.json) each day, so the TV doesn't download Netflix's whole archive.
+     */
+    private suspend fun netflixWeek(): NetflixWeek = cached("netflix-official:$region") {
+        val body = getText(NETFLIX_TOP10_URL)
+        runCatching {
+            val root = org.json.JSONObject(body ?: return@runCatching null)
+            val c = root.getJSONObject("countries").optJSONObject(region) ?: return@runCatching null
+            fun names(key: String) = c.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("title") } }.orEmpty()
+            NetflixWeek(root.optString("week_start"), root.optString("week_end"), names("movies"), names("shows"))
+        }.getOrNull() ?: NetflixWeek("", "", emptyList(), emptyList())
+    }
+
+    private val matchCache = ConcurrentHashMap<String, NxsTitle>()
+
+    /**
+     * Finds Netflix's titles on TMDB: the best name match, preferring one that's on Netflix here
+     * ([onNetflix]), so "The Grinch" is the 2018 film Netflix has, not another one.
+     */
+    private suspend fun matchTitles(names: List<String>, isMovie: Boolean, onNetflix: List<NxsTitle>): List<NxsTitle> = coroutineScope {
+        val type = if (isMovie) "movie" else "tv"
+        names.map { name ->
+            async {
+                matchCache["$type:$name"]?.let { return@async it }
+                val norm = name.lowercase(Locale.US).trim()
+                onNetflix.firstOrNull { it.title.lowercase(Locale.US).trim() == norm }?.let { matchCache["$type:$name"] = it; return@async it }
+                val found = load { tmdbApi.searchMulti(key, name) }.filter { it.mediaType == type }.map { it.toTitle(isMovie) }
+                val pick = found.firstOrNull { it.title.lowercase(Locale.US).trim() == norm && onNetflix.any { n -> n.tmdbId == it.tmdbId } }
+                    ?: found.firstOrNull { it.title.lowercase(Locale.US).trim() == norm }
+                    ?: found.firstOrNull()
+                pick?.also { matchCache["$type:$name"] = it }
+            }
+        }.awaitAll().filterNotNull().distinctBy { it.key }
+    }
+
+    private fun weekLabel(w: NetflixWeek): String? = runCatching {
+        val f = java.time.format.DateTimeFormatter.ofPattern("MMM d", Locale.US)
+        "Netflix's official list · ${LocalDate.parse(w.weekStart).format(f)} – ${LocalDate.parse(w.weekEnd).format(f)}"
+    }.getOrNull()
 
     suspend fun heroCandidates(): List<NxsTitle> = cached("hero") {
         coroutineScope {
@@ -410,17 +511,14 @@ class NxsCatalogRepository @Inject constructor(
                     g.movie?.let { movies("popularity.desc", genres = it.toString()) })
             }
 
-            // Top 10s for this service: today's trending titles (TMDB) that are on it in the chosen
-            // country, most trending first, topped up with its most popular. Netflix and the others
-            // don't publish daily lists anyone can use, so this is the closest live measure.
+            // Top 10s for this service. Netflix: its own official weekly Top 10. The others don't
+            // publish one, so: what's trending right now (Trakt, or TMDB if chosen) that's on this
+            // service in the chosen country, topped up with its most popular.
             val trendShows = async { trendingIds("tv") }
             val trendMovies = async { trendingIds("movie") }
-            fun topTen(trending: List<TmdbDiscoverResult>, pool: List<NxsTitle>, isMovie: Boolean): List<NxsTitle> {
-                val onService = pool.associateBy { it.tmdbId }
-                val ranked = trending.mapNotNull { onService[it.id] }
-                val seen = ranked.map { it.tmdbId }.toSet()
-                return (ranked + pool.filter { it.tmdbId !in seen }).filter { it.backdropUrl != null }.take(10)
-            }
+            val official = if (service.key == "netflix") async { netflixWeek() } else null
+            fun topTen(trending: List<Int>, pool: List<NxsTitle>): List<NxsTitle> =
+                rankByTrending(pool, trending, { it.tmdbId }, { it.language }).filter { it.backdropUrl != null }.take(10)
             val showsPool = popularShows.await()
             val moviesPool = popularMovies.await()
             // Deeper lists (three pages) to find today's trending titles on this service.
@@ -428,11 +526,21 @@ class NxsCatalogRepository @Inject constructor(
             val moviesDeep = (moviesPool + listOf(movies("popularity.desc", page = 2), movies("popularity.desc", page = 3)).awaitAll().flatten()).distinctBy { it.tmdbId }
 
             val rows = mutableListOf<NxsRow>()
-            val top10Shows = topTen(trendShows.await(), showsDeep, false)
-            val top10Movies = topTen(trendMovies.await(), moviesDeep, true)
             val place = if (region == "US") " in the US" else ""
-            if (top10Shows.isNotEmpty()) rows += NxsRow("Top 10 shows on ${service.name}$place today", null, top10Shows, ranked = true)
-            if (top10Movies.isNotEmpty()) rows += NxsRow("Top 10 movies on ${service.name}$place today", null, top10Movies, ranked = true)
+            val week = official?.await()?.takeIf { it.shows.isNotEmpty() || it.movies.isNotEmpty() }
+            if (week != null) {
+                val shows = matchTitles(week.shows, false, showsDeep).filter { it.backdropUrl != null }.take(10)
+                val movies = matchTitles(week.movies, true, moviesDeep).filter { it.backdropUrl != null }.take(10)
+                val note = weekLabel(week)
+                if (shows.isNotEmpty()) rows += NxsRow("Top 10 shows on Netflix$place this week", note, shows, ranked = true)
+                if (movies.isNotEmpty()) rows += NxsRow("Top 10 movies on Netflix$place this week", note, movies, ranked = true)
+            } else {
+                val top10Shows = topTen(trendShows.await(), showsDeep)
+                val top10Movies = topTen(trendMovies.await(), moviesDeep)
+                val note = if (trendingSource() == "trakt") "what viewers are watching now (Trakt)" else "most popular right now (TMDB)"
+                if (top10Shows.isNotEmpty()) rows += NxsRow("Trending shows on ${service.name}$place", note, top10Shows, ranked = true)
+                if (top10Movies.isNotEmpty()) rows += NxsRow("Trending movies on ${service.name}$place", note, top10Movies, ranked = true)
+            }
             rows += NxsRow("Popular on ${service.name}", "most watched right now",
                 byPopularity(showsPool + moviesPool))
             originals?.await()?.let { rows += NxsRow("${service.name} Originals", "made by ${service.name}", it) }
@@ -479,7 +587,8 @@ class NxsCatalogRepository @Inject constructor(
         rating = voteAverage?.takeIf { (voteCount ?: 0) > 20 && it > 0.0 },
         genres = genreIds.orEmpty().mapNotNull { GENRE_NAMES[it] }.distinct().take(2),
         popularity = popularity ?: 0.0,
-        released = (releaseDate ?: firstAirDate)?.takeIf { it.length == 10 }
+        released = (releaseDate ?: firstAirDate)?.takeIf { it.length == 10 },
+        language = originalLanguage
     )
 
     private fun byPopularity(items: List<NxsTitle>) = items.sortedByDescending { it.popularity }
@@ -499,6 +608,8 @@ class NxsCatalogRepository @Inject constructor(
         private const val TAG = "NxsCatalog"
         private const val IMG = "https://image.tmdb.org/t/p"
         private const val CACHE_MS = 30 * 60 * 1000L
+        /** Netflix's official Top 10 (newest week, every country), copied daily by the repo's top10 job. */
+        private const val NETFLIX_TOP10_URL = "https://github.com/knoebones/NxS/releases/download/top10/top10-netflix.json"
 
         private val GENRES = listOf(
             Genre("Crime", 80, 80),
