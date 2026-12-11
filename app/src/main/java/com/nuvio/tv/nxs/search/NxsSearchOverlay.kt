@@ -202,6 +202,18 @@ private fun SearchPanel(
         }
     }
 
+    // A new search (or filter) starts at the top of its results, and moving down from the
+    // search bar or the pills always lands on the first result, never where you were last time.
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val firstResult = remember { FocusRequester() }
+    val shownKeys = shown.map { it.key }
+    LaunchedEffect(state.query, filter, shownKeys) {
+        runCatching { listState.scrollToItem(0) }
+    }
+    val downToFirst: androidx.compose.ui.focus.FocusProperties.() -> Unit = {
+        if (shownKeys.isNotEmpty()) down = firstResult
+    }
+
     Column(
         modifier = Modifier
             // While Search is open the cursor can't leave the panel, so the page behind it
@@ -286,6 +298,7 @@ private fun SearchPanel(
                     modifier = Modifier.focusProperties {
                         if (f == NxsSearchFilter.entries.first()) left = FocusRequester.Cancel
                         if (f == NxsSearchFilter.entries.last()) right = FocusRequester.Cancel
+                        downToFirst()
                     }
                 )
             }
@@ -303,12 +316,17 @@ private fun SearchPanel(
         )
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             itemsIndexed(shown, key = { _, t -> t.key }) { index, title ->
-                ResultRow(title, onClick = { onOpenTitle(title) })
+                ResultRow(
+                    title,
+                    onClick = { onOpenTitle(title) },
+                    modifier = if (index == 0) Modifier.focusRequester(firstResult) else Modifier
+                )
             }
         }
 
@@ -341,10 +359,10 @@ private fun SearchPanel(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun ResultRow(title: NxsTitle, onClick: () -> Unit) {
+private fun ResultRow(title: NxsTitle, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .focusProperties {
                 right = FocusRequester.Cancel
