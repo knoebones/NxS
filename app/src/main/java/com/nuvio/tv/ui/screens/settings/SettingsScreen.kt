@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
@@ -146,6 +147,7 @@ internal data class SettingsSectionSpec(
 /** Apple-style coloured icon tiles, one colour per kind of setting. */
 internal fun nxsTileColor(category: SettingsCategory): Long = when (category) {
     SettingsCategory.SEARCH -> 0xFF5B6170
+    SettingsCategory.NXS -> 0xFF0A84FF
     SettingsCategory.CONTENT_DISCOVERY -> 0xFF8E5CF7
     SettingsCategory.INTEGRATION -> 0xFF5B5FEF
     SettingsCategory.TRACKING -> 0xFFE5373B
@@ -203,6 +205,7 @@ private fun settingsSectionSpec(category: SettingsCategory): SettingsSectionSpec
     SettingsCategory.WATCH_PARTY -> SettingsSectionSpec(category, stringResource(R.string.party_title), Icons.Rounded.Groups, destination = SettingsSectionDestination.Inline)
     SettingsCategory.APPEARANCE -> SettingsSectionSpec(category, stringResource(R.string.appearance_title), Icons.Default.Palette, destination = SettingsSectionDestination.Inline)
     SettingsCategory.LAYOUT -> SettingsSectionSpec(category, stringResource(R.string.settings_layout), Icons.Default.GridView, destination = SettingsSectionDestination.Inline)
+    SettingsCategory.NXS -> SettingsSectionSpec(category, "Home & Trailers", Icons.Default.Home, destination = SettingsSectionDestination.Inline)
     SettingsCategory.CONTENT_DISCOVERY -> SettingsSectionSpec(category, "Add-ons & Sources", Icons.Default.Extension, destination = SettingsSectionDestination.Inline)
     SettingsCategory.PLAYBACK -> SettingsSectionSpec(category, stringResource(R.string.settings_playback), Icons.Rounded.PlayArrow, destination = SettingsSectionDestination.Inline)
     SettingsCategory.INTEGRATION -> SettingsSectionSpec(category, "Connected Services", Icons.Default.Link, destination = SettingsSectionDestination.Inline)
@@ -286,6 +289,7 @@ fun SettingsScreen(
     val contentFocusRequesters = remember {
         mapOf(
             SettingsCategory.SEARCH to FocusRequester(),
+            SettingsCategory.NXS to FocusRequester(),
             SettingsCategory.APPEARANCE to FocusRequester(),
             SettingsCategory.EXPERIENCE to FocusRequester(),
             SettingsCategory.PROFILES to FocusRequester(),
@@ -1202,6 +1206,15 @@ private fun SettingsDetailPane(
                 null
             }
         )
+        SettingsCategory.NXS -> NxsAppSettingsContent(
+            isEssentialMode = isEssentialMode,
+            onSetMode = { experienceModeViewModel.setMode(it) },
+            initialFocusRequester = if (allowDetailAutofocus) {
+                contentFocusRequesters[SettingsCategory.NXS]
+            } else {
+                null
+            }
+        )
         SettingsCategory.CALENDAR -> CalendarSettingsContent(
             initialFocusRequester = if (allowDetailAutofocus) {
                 contentFocusRequesters[SettingsCategory.CALENDAR]
@@ -1488,9 +1501,9 @@ private fun NxsSettingsRailHeader() {
         verticalAlignment = Alignment.CenterVertically
     ) {
         androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.res.painterResource(R.drawable.nxs_logo_mark),
+            painter = androidx.compose.ui.res.painterResource(R.drawable.nxs_logo_full),
             contentDescription = null,
-            modifier = Modifier.size(30.dp)
+            modifier = Modifier.size(width = 42.dp, height = 44.dp)
         )
         androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
         Column {

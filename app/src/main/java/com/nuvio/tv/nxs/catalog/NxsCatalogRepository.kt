@@ -129,7 +129,17 @@ class NxsCatalogRepository @Inject constructor(
         ServiceSpec("peacock", "Peacock", listOf("peacock"), 386, 3353, 0xFF000000, true)
     )
 
-    val region: String = Locale.getDefault().country.takeIf { it.length == 2 }?.uppercase() ?: "US"
+    /** The country used for what's streaming where: the one chosen in Settings, or the TV's own. */
+    val region: String
+        get() = com.nuvio.tv.nxs.settings.NxsPrefs.region.value.takeIf { it.length == 2 }
+            ?: Locale.getDefault().country.takeIf { it.length == 2 }?.uppercase() ?: "US"
+
+    /** Forgets what's been loaded (after the country changes), so Home fetches it afresh. */
+    fun clearMemory() {
+        cache.clear()
+        services = null
+        badgeCache.clear()
+    }
 
     private val key: String get() = TmdbKey.value
     fun hasKey(): Boolean = key.isNotBlank()

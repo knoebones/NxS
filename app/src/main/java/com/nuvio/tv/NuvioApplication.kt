@@ -124,6 +124,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         }
         MemoryBudget.init(this)
         com.nuvio.tv.core.tmdb.TmdbKey.init(this) // NxS: each person's own TMDB key, read before anything asks TMDB
+        com.nuvio.tv.nxs.settings.NxsPrefs.init(this) // NxS: its own Home / trailer / card settings
         com.nuvio.tv.core.player.PlaybackDeviceSupport.init(this)
         super.onCreate()
         com.nuvio.tv.settings.sharing.SharingPolicy.bindAccount(

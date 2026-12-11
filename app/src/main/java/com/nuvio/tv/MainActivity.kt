@@ -3160,9 +3160,10 @@ private fun NxsTopNavScaffold(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(R.drawable.nxs_logo_mark),
+                    // The full NxS logo: the play triangle with "nuvio × SOVA" in it.
+                    painter = androidx.compose.ui.res.painterResource(R.drawable.nxs_logo_full),
                     contentDescription = "Nuvio × SOVA",
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(width = 49.dp, height = 52.dp)
                 )
                 Spacer(Modifier.weight(1f))
                 // The tabs sit together in one glass bar in the middle, like Prime Video.

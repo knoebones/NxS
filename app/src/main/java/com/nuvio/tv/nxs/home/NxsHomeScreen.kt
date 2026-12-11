@@ -136,6 +136,36 @@ fun NxsHomeScreen(
 
     // The hero shows the focused title; otherwise today's pick, which only changes when you press
     // Left / Right on its buttons (it never moves on by itself).
+    // NxS settings (Settings → Home & Trailers); changes show straight away.
+    val prefTrailers by com.nuvio.tv.nxs.settings.NxsPrefs.trailersOn.flow.collectAsStateWithLifecycle()
+    val prefSound by com.nuvio.tv.nxs.settings.NxsPrefs.trailerSound.flow.collectAsStateWithLifecycle()
+    val prefTrailerStart by com.nuvio.tv.nxs.settings.NxsPrefs.trailerStart.flow.collectAsStateWithLifecycle()
+    val prefFollow by com.nuvio.tv.nxs.settings.NxsPrefs.heroFollowsFocus.flow.collectAsStateWithLifecycle()
+    val prefStartOnPlay by com.nuvio.tv.nxs.settings.NxsPrefs.startOnPlay.flow.collectAsStateWithLifecycle()
+    val prefCw by com.nuvio.tv.nxs.settings.NxsPrefs.showContinueWatching.flow.collectAsStateWithLifecycle()
+    val prefServices by com.nuvio.tv.nxs.settings.NxsPrefs.showServices.flow.collectAsStateWithLifecycle()
+    val prefTop by com.nuvio.tv.nxs.settings.NxsPrefs.showTopTen.flow.collectAsStateWithLifecycle()
+    val prefMovies by com.nuvio.tv.nxs.settings.NxsPrefs.showPopularMovies.flow.collectAsStateWithLifecycle()
+    val prefShows by com.nuvio.tv.nxs.settings.NxsPrefs.showPopularShows.flow.collectAsStateWithLifecycle()
+    val prefHidden by com.nuvio.tv.nxs.settings.NxsPrefs.hiddenServices.flow.collectAsStateWithLifecycle()
+    val shownServices = remember(state.services, prefHidden, prefServices) {
+        if (!prefServices) emptyList() else {
+            val hidden = com.nuvio.tv.nxs.settings.NxsPrefs.hiddenServiceKeys(prefHidden)
+            state.services.filterNot { it.key in hidden }
+        }
+    }
+    val shownRows = remember(state.rows, prefMovies, prefShows) {
+        state.rows.filter { r ->
+            when (r.title) {
+                "Popular movies" -> prefMovies
+                "Popular shows" -> prefShows
+                else -> true
+            }
+        }
+    }
+    val shownTopTen = if (prefTop) state.topTen else emptyList()
+    val shownContinue = if (prefCw) continueWatching else emptyList()
+
     var focused by remember { mutableStateOf<NxsTitle?>(null) }
     var heroIndex by rememberSaveable { mutableIntStateOf(0) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -143,7 +173,7 @@ fun NxsHomeScreen(
     var enteredRows by rememberSaveable { mutableStateOf(false) }
     val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var startFocusDone by rememberSaveable { mutableStateOf(false) }
-    val hero = focused ?: state.hero.getOrNull(heroIndex)
+    val hero = (if (prefFollow) focused else null) ?: state.hero.getOrNull(heroIndex)
 
     val topTenKeys = remember(state.topTen) { state.topTen.map { it.key }.toSet() }
     androidx.compose.runtime.CompositionLocalProvider(LocalTitleArt provides { t -> viewModel.artFor(t) }) {
@@ -153,26 +183,31 @@ fun NxsHomeScreen(
             .background(NxsColors.Canvas)
     ) {
         // A trailer starts after resting on a title for a moment (muted, like the reference).
-        val trailer by androidx.compose.runtime.produceState<com.nuvio.tv.data.trailer.TrailerPlaybackSource?>(null, hero?.key) {
+        val trailer by androidx.compose.runtime.produceState<com.nuvio.tv.data.trailer.TrailerPlaybackSource?>(
+            null, hero?.key, prefTrailers, prefTrailerStart
+        ) {
             value = null
             val title = hero ?: return@produceState
             // A short rest on the title first, so moving along a row doesn't start (and stop)
-            // a trailer for every card passed. Already-found trailers start sooner.
-            delay(if (viewModel.cachedTrailer(title) != null) 600 else 900)
+            // a trailer for every card passed. How long is set in Settings.
+            val wait = com.nuvio.tv.nxs.settings.NxsPrefs.trailerStartValue().delayMs
+            delay(if (viewModel.cachedTrailer(title) != null) (wait * 2 / 3) else wait)
             viewModel.prefetchIds(title)
+            if (!prefTrailers) return@produceState
             value = viewModel.trailerFor(title)
         }
         // Rows are filled in as they arrive. A list keeps the row you're looking at in place
         // when rows appear above it, which made Home open scrolled down; until you move into
         // the rows yourself it stays at the top.
-        val rowCount = (if (continueWatching.isNotEmpty()) 1 else 0) +
-            (if (state.services.isNotEmpty()) 1 else 0) + (if (state.topTen.isNotEmpty()) 1 else 0) + state.rows.size
+        val rowCount = (if (shownContinue.isNotEmpty()) 1 else 0) +
+            (if (shownServices.isNotEmpty()) 1 else 0) + (if (shownTopTen.isNotEmpty()) 1 else 0) + shownRows.size
         LaunchedEffect(rowCount) {
             if (!enteredRows) runCatching { listState.scrollToItem(0) }
         }
         // Start on the hero's Play button, like Netflix.
         LaunchedEffect(hero != null) {
             if (hero != null && !startFocusDone) {
+                if (!prefStartOnPlay) { startFocusDone = true; return@LaunchedEffect }
                 delay(150)
                 if (runCatching { playFocus.requestFocus() }.getOrDefault(false)) startFocusDone = true
             }
@@ -181,12 +216,13 @@ fun NxsHomeScreen(
             value = null
             hero?.let { value = viewModel.logoFor(it) }
         }
-        HeroBackdrop(hero, trailer)
+        HeroBackdrop(hero, trailer, sound = prefSound)
         Column(Modifier.fillMaxSize()) {
             HeroInfo(
                 hero = hero,
                 logo = logo,
                 previewPlaying = trailer != null,
+                previewSound = prefSound,
                 rank = hero?.let { h -> state.topTen.indexOfFirst { it.key == h.key }.takeIf { it >= 0 }?.plus(1) },
                 service = hero?.let { state.badges[it.key] },
                 hasKey = state.hasKey,
@@ -215,28 +251,28 @@ fun NxsHomeScreen(
                 contentPadding = PaddingValues(top = NxsSpace.xs, bottom = NxsSpace.xxl),
                 verticalArrangement = Arrangement.spacedBy(NxsSpace.lg)
             ) {
-                if (continueWatching.isNotEmpty()) {
+                if (shownContinue.isNotEmpty()) {
                     item(key = "cw") {
                         RowSection("Continue Watching") {
-                            items(continueWatching, key = { it.rowKey() }) { item ->
+                            items(shownContinue, key = { it.rowKey() }) { item ->
                                 ContinueCard(item, onClick = { onContinueWatching(item) }, onFocus = { focused = null })
                             }
                         }
                     }
                 }
-                if (state.services.isNotEmpty()) {
+                if (shownServices.isNotEmpty()) {
                     item(key = "services") {
                         RowSection("Streaming services") {
-                            items(state.services, key = { it.key }) { service ->
+                            items(shownServices, key = { it.key }) { service ->
                                 ServiceTile(service, onClick = { onOpenService(service.key) }, onFocus = { focused = null })
                             }
                         }
                     }
                 }
-                if (state.topTen.isNotEmpty()) {
+                if (shownTopTen.isNotEmpty()) {
                     item(key = "top10") {
                         RowSection("Top 10 shows today") {
-                            itemsIndexed(state.topTen, key = { _, t -> t.key }) { index, title ->
+                            itemsIndexed(shownTopTen, key = { _, t -> t.key }) { index, title ->
                                 Row(verticalAlignment = Alignment.Bottom) {
                                     NxsText(
                                         "${index + 1}",
@@ -251,7 +287,7 @@ fun NxsHomeScreen(
                         }
                     }
                 }
-                state.rows.forEach { row ->
+                shownRows.forEach { row ->
                     item(key = "row:${row.title}") {
                         TitleRow(row, state.badges, openTitle, topTenKeys) { focused = it }
                     }
@@ -269,7 +305,7 @@ fun NxsHomeScreen(
 }
 
 @Composable
-private fun HeroBackdrop(hero: NxsTitle?, trailer: com.nuvio.tv.data.trailer.TrailerPlaybackSource?) {
+private fun HeroBackdrop(hero: NxsTitle?, trailer: com.nuvio.tv.data.trailer.TrailerPlaybackSource?, sound: Boolean) {
     var trailerShowing by remember(trailer) { mutableStateOf(false) }
     Box(
         Modifier
@@ -292,7 +328,7 @@ private fun HeroBackdrop(hero: NxsTitle?, trailer: com.nuvio.tv.data.trailer.Tra
                 trailerUrl = trailer.videoUrl,
                 trailerAudioUrl = trailer.audioUrl,
                 isPlaying = true,
-                muted = true,
+                muted = !sound,
                 cropToFill = true,
                 onEnded = { trailerShowing = false },
                 onError = { trailerShowing = false },
@@ -325,6 +361,7 @@ private fun HeroInfo(
     hero: NxsTitle?,
     logo: String?,
     previewPlaying: Boolean,
+    previewSound: Boolean = false,
     rank: Int?,
     service: NxsService?,
     hasKey: Boolean,
@@ -402,7 +439,7 @@ private fun HeroInfo(
                         .clip(NxsShapes.pill)
                         .background(Color(0x99000000))
                         .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) { NxsText("Preview · muted", NxsType.hint, color = NxsColors.TextPrimary) }
+                ) { NxsText(if (previewSound) "Preview" else "Preview · muted", NxsType.hint, color = NxsColors.TextPrimary) }
             }
             rank?.let { NxsText("#$it in TV today", NxsType.meta.copy(fontWeight = FontWeight.Bold), color = NxsColors.Green) }
             hero.rating?.let { NxsText("★ ${"%.1f".format(it)}", NxsType.meta, color = if (rank == null) NxsColors.Green else NxsColors.TextSecondary) }
@@ -523,10 +560,15 @@ internal fun NxsTitleCard(
     val art by androidx.compose.runtime.produceState<com.nuvio.tv.nxs.catalog.NxsTitleArt?>(null, title.key) {
         value = loadArt?.invoke(title)
     }
+    val showBadge by com.nuvio.tv.nxs.settings.NxsPrefs.serviceBadges.flow.collectAsStateWithLifecycle()
+    val showTag by com.nuvio.tv.nxs.settings.NxsPrefs.cardTags.flow.collectAsStateWithLifecycle()
+    val useTitledArt by com.nuvio.tv.nxs.settings.NxsPrefs.titledArtwork.flow.collectAsStateWithLifecycle()
+    val badgeService = service.takeIf { showBadge }
+    val shownTag = tag.takeIf { showTag }
     // Every card gets a finished title treatment: key art with the title on it when TMDB has
     // that; otherwise the picture with the title's logo over a soft shade (like Netflix); the
     // name in text only when there's no logo either.
-    val titled = art?.titledBackdropUrl
+    val titled = art?.titledBackdropUrl?.takeIf { useTitledArt }
     val picture = titled ?: title.backdropUrl ?: title.heroUrl
     val logo = if (titled == null) art?.logoUrl else null
     var logoFailed by remember(logo) { mutableStateOf(false) }
@@ -588,7 +630,7 @@ internal fun NxsTitleCard(
                 )
             }
         }
-        if (tag != null) {
+        if (shownTag != null) {
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
@@ -596,12 +638,12 @@ internal fun NxsTitleCard(
                     .clip(NxsShapes.badge)
                     .background(Color(0xF2FFFFFF))
                     .padding(horizontal = 5.dp, vertical = 2.dp)
-            ) { NxsText(tag, NxsType.badge, color = NxsColors.TextOnLight, maxLines = 1) }
+            ) { NxsText(shownTag, NxsType.badge, color = NxsColors.TextOnLight, maxLines = 1) }
         }
-        if (service?.logoUrl != null) {
+        if (badgeService?.logoUrl != null) {
             AsyncImage(
-                model = service.logoUrl,
-                contentDescription = service.name,
+                model = badgeService.logoUrl,
+                contentDescription = badgeService.name,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(7.dp)
@@ -640,7 +682,8 @@ private fun ServiceTile(service: NxsService, onClick: () -> Unit, onFocus: () ->
     // When the service's own app is installed, its tile is that app's TV banner (the same picture
     // as on the Google TV home screen). Otherwise its name, in its colours, fills the tile.
     val context = LocalContext.current
-    val banner = remember(service.key) { installedAppBanner(context, service.key) }
+    val useBanners by com.nuvio.tv.nxs.settings.NxsPrefs.useInstalledBanners.flow.collectAsStateWithLifecycle()
+    val banner = remember(service.key, useBanners) { if (useBanners) installedAppBanner(context, service.key) else null }
     val style = remember(service.key) { tileStyle(service) }
     NxsCard(
         onClick = onClick,

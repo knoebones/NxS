@@ -12,6 +12,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -115,6 +116,14 @@ class NxsHomeViewModel @Inject constructor(
             snap.hero.firstOrNull()?.let { first -> viewModelScope.launch { trailerFor(first) } }
         }
         refresh()
+        // A different country in Settings means different streaming catalogs: load them afresh.
+        viewModelScope.launch {
+            com.nuvio.tv.nxs.settings.NxsPrefs.region.flow.drop(1).collect {
+                catalog.clearMemory()
+                _state.update { it.copy(badges = emptyMap()) }
+                refresh()
+            }
+        }
     }
 
     fun refresh() {

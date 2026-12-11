@@ -12,6 +12,7 @@ internal enum class SettingsRailGroup {
 // NxS order: what people use most first. Groups only decide where the rail's dividers go.
 internal enum class SettingsCategory(val group: SettingsRailGroup) {
     SEARCH(SettingsRailGroup.YOU),
+    NXS(SettingsRailGroup.YOU), // Home & Trailers: NxS's own settings, plus Essential / Advanced
     CONTENT_DISCOVERY(SettingsRailGroup.SERVICES), // Add-ons & Sources
     INTEGRATION(SettingsRailGroup.SERVICES), // Connected services: debrid, TMDB, MDBList…
     TRACKING(SettingsRailGroup.SERVICES), // Trakt & watch history
@@ -75,6 +76,9 @@ internal fun visibleSettingsCategories(
         SettingsCategory.PROFILES -> false
         SettingsCategory.WATCH_PARTY -> isWatchPartyAvailable
         SettingsCategory.DEBUG -> isDebugBuild && !isEssentialMode
+        // Essential mode keeps the list short; Advanced (Settings → Home & Trailers) shows these.
+        SettingsCategory.REMOTE_BUTTONS,
+        SettingsCategory.ADVANCED -> !isEssentialMode
         SettingsCategory.EXPERIENCE -> false
         else -> true
     }
