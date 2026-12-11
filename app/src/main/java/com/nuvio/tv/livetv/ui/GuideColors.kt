@@ -22,6 +22,9 @@ internal object GuideColors {
             return BLACK_BACKDROP
         }
         if (key != "auto") return key
+        // NxS: the standard look is true black (OLED), like the rest of the app. The coloured
+        // backdrops are still there to pick in Live TV's settings.
+        if (key == "auto") return BLACK_BACKDROP
         val a = lerp(colors.Secondary, Color.Black, 0.25f)
         val b = lerp(colors.SecondaryVariant, Color.Black, 0.25f)
         return "auto:${a.toArgb().toLong() and 0xFFFFFFFFL}:${b.toArgb().toLong() and 0xFFFFFFFFL}"
@@ -33,13 +36,12 @@ internal object GuideColors {
         else -> colors.Background
     }
 
-    fun surface(colors: NuvioColorScheme, level: String): Color = base(colors).copy(
-        alpha = when (level) {
-            "solid" -> 0.94f
-            "standard" -> 0.50f
-            else -> 0.66f
-        }
-    )
+    // NxS: guide tiles are a faint white lift on the black (like the mockup), not tinted glass.
+    fun surface(colors: NuvioColorScheme, level: String): Color = when (level) {
+        "solid" -> Color(0xFF17181C)
+        "standard" -> Color.White.copy(alpha = 0.06f)
+        else -> Color.White.copy(alpha = 0.075f)
+    }
 
     fun surfaceVariant(colors: NuvioColorScheme, level: String): Color {
         val base = base(colors)

@@ -105,7 +105,7 @@ internal fun GuideRowStrip(
                 item, left + pad, inner, h, measurer, styles, gap,
                 dotSize.toPx(), iconSize.toPx(), bell, replay, secondary, onSecondary
             )
-            item.progress?.let { f -> drawProgress(left, w, h, r, stroke, f, secondary) }
+            item.progress?.let { f -> drawProgress(left, w, h, r, stroke, f, Color.White.copy(alpha = 0.85f)) }
         }
     }
 }

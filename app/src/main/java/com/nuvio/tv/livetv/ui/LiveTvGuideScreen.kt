@@ -1350,7 +1350,7 @@ private fun LiveTvGuideScreenBody(
             }
     ) {
         // A soft glow in the theme color behind the info panel and preview (fades into the guide).
-        if (settings.showProgramDetails || settings.showPreview) {
+        if (false) { // NxS: true black behind the info and preview (no coloured glow)
             // Stops before the channel rows, so the guide itself keeps the theme's own colors.
             ThemeGlow(settings.guideBackdrop, Modifier.fillMaxWidth().height(if (settings.smallHeader) 150.dp else 220.dp))
         }
@@ -2008,14 +2008,14 @@ private fun LiveTvGuideScreenBody(
                                                 .width(2.dp)
                                                 .fillMaxHeight()
                                                 .clip(RoundedCornerShape(1.dp))
-                                                .background(NuvioTheme.colors.Secondary.copy(alpha = 0.9f))
+                                                .background(LIVE_RED)
                                         )
                                         Box(
                                             modifier = Modifier
                                                 .offset(x = x - 4.dp)
                                                 .size(10.dp)
                                                 .clip(RoundedCornerShape(50))
-                                                .background(NuvioTheme.colors.Secondary)
+                                                .background(LIVE_RED)
                                         )
                                     }
                                 }
@@ -2073,7 +2073,7 @@ private fun LiveTvGuideScreenBody(
             // NxS: with the backdrop drawn across the whole screen behind the tabs, there's no
             // glow, and the backdrop behind the window is the full-screen one (from the top edge).
             val hoisted = LocalHoistGuideBackdrop.current
-            val showGlow = !hoisted && (settings.showProgramDetails || settings.showPreview)
+            val showGlow = false // NxS: no coloured glow
             val glowH = with(density) { (if (settings.smallHeader) 150.dp else 220.dp).toPx() }
             val gc = guideInfoGlass(settings.guideInfoBackground)
             val corner = with(density) { liveCorner().toPx() }
@@ -3045,13 +3045,13 @@ private fun GuideHeader(
             .fillMaxWidth()
             .height(if (small) 116.dp else 176.dp)
             .padding(start = 56.dp, end = 24.dp, top = if (small) 12.dp else 20.dp, bottom = if (small) 4.dp else 6.dp)
-            .onGloballyPositioned { onGlassBounds(it.boundsInRoot()) }
-            .glass(guideInfoGlass(settings.guideInfoBackground), RoundedCornerShape(if (small) 16.dp else 20.dp))
-            .padding(horizontal = 18.dp, vertical = if (small) 8.dp else 14.dp),
+            // NxS: no box around the info, straight on the black (like the rest of the app).
+            .onGloballyPositioned { onGlassBounds(null) }
+            .padding(horizontal = 8.dp, vertical = if (small) 6.dp else 10.dp),
         horizontalArrangement = Arrangement.spacedBy(if (small) 16.dp else 20.dp)
     ) {
         // Posters off: just the channel logo, in a logo-shaped space (not a poster box).
-        if (settings.showProgramDetails && channel != null && !settings.showPosters) {
+        if (false && settings.showProgramDetails && channel != null && !settings.showPosters) { // NxS: no logo tile
             Box(
                 modifier = Modifier.width(if (small) 96.dp else 130.dp).fillMaxHeight(),
                 contentAlignment = Alignment.Center
@@ -3091,28 +3091,24 @@ private fun GuideHeader(
             if (settings.showProgramDetails && channel != null) {
                 if (!small && (GuideInfoPart.CHANNEL !in hid || GuideInfoPart.TAGS !in hid)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        // NxS: "● LIVE · 3362 CHANNEL NAME" in red and gold, like the mockup.
+                        val onNow = GuideInfoPart.TAGS !in hid && block != null && block.program?.channelNameSchedule == null &&
+                            now in block.startMs until block.stopMs
+                        if (onNow) {
+                            LiveText("● LIVE", color = Color(0xFFFF453A), size = 13.sp, weight = FontWeight.Bold)
+                            if (GuideInfoPart.CHANNEL !in hid) LiveText("  ·  ", color = Color(0xFFF5C451), size = 13.sp, weight = FontWeight.Bold)
+                        }
                         if (GuideInfoPart.CHANNEL !in hid) {
-                        if (settings.showChannelLogos) {
-                            ChannelLogo(channel.logo, backup = channel.logoBackup, size = 28.dp)
-                            Spacer(Modifier.width(10.dp))
-                        }
-                        val label = buildString {
-                            if (settings.showChannelNumbers) append("${channel.number}  ")
-                            append(channelName)
-                            playlistName?.let { append("  ·  $it") }
-                        }
-                        LiveText(label, color = NuvioTheme.colors.TextSecondary, size = 14.sp, weight = FontWeight.Medium)
-                        }
-                        // On now (red LIVE tag) and catch-up, as tags beside the channel.
-                        if (GuideInfoPart.TAGS !in hid && block != null && block.program?.channelNameSchedule == null &&
-                            now in block.startMs until block.stopMs) {
-                            Spacer(Modifier.width(10.dp))
-                            LiveTag("LIVE", LIVE_RED, Color.White)
+                            val label = buildString {
+                                if (settings.showChannelNumbers) append("${channel.number}  ")
+                                append(channelName)
+                                playlistName?.let { append("  ·  $it") }
+                            }
+                            LiveText(label.uppercase(), color = Color(0xFFF5C451), size = 13.sp, weight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
                         }
                         if (GuideInfoPart.TAGS !in hid && channel.catchup != null && block?.program?.channelNameSchedule == null) {
-                            Spacer(Modifier.width(6.dp))
-                            LiveTag("CATCH-UP", Color.Transparent, NuvioTheme.colors.TextSecondary,
-                                Modifier.border(1.dp, NuvioTheme.colors.Border, RoundedCornerShape(5.dp)))
+                            Spacer(Modifier.width(10.dp))
+                            LiveTag("CATCH-UP", Color(0xFF30D158), Color.Black)
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -3123,7 +3119,7 @@ private fun GuideHeader(
                     LiveText(
                         text = p?.infoTitleForGuide(englishEvent) ?: channelName,
                         modifier = Modifier.fillMaxWidth(),
-                        size = if (small) 22.sp else 28.sp,
+                        size = if (small) 24.sp else 32.sp,
                         weight = FontWeight.ExtraBold,
                         maxLines = 1,
                         marquee = true
@@ -3237,13 +3233,13 @@ internal fun ProgressBar(
             .width(260.dp)
             .height(4.dp)
             .clip(RoundedCornerShape(2.dp))
-            .background(trackColor ?: NuvioTheme.colors.Border)
+            .background(trackColor ?: Color.White.copy(alpha = 0.22f))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxHeight()
                 .fillMaxWidth(fraction)
-                .background(color ?: NuvioTheme.colors.Secondary)
+                .background(color ?: Color.White)
         )
     }
 }
@@ -3510,11 +3506,8 @@ private fun GuideRow(
                     p.startMs in scheduledStarts)
                 val catchup = schedule == null && past && channel.catchup != null
                 if (isFocused) {
-                    val colors = liveCellColors(
-                        focused = true,
-                        idle = idleFill,
-                        idleText = if (past) NuvioTheme.colors.TextSecondary else NuvioTheme.colors.TextPrimary
-                    )
+                    // NxS: the show you're on is white with dark text.
+                    val colors = LiveCellColors(Color.White, Color.White, Color(0xFF0B0C0E))
                     focusedShow = {
                         ProgramBlock(
                             title = marks.title,
@@ -3695,7 +3688,7 @@ private fun ProgramBlock(
                     modifier = Modifier
                         .fillMaxWidth(it)
                         .fillMaxHeight()
-                        .background(NuvioTheme.colors.Secondary.copy(alpha = 0.9f))
+                        .background(if (focused) Color(0xFF0B0C0E) else Color.White.copy(alpha = 0.85f))
                 )
             }
         }
