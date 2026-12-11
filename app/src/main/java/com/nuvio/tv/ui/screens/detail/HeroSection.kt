@@ -164,6 +164,8 @@ fun HeroContentSection(
             !logoLoadFailed &&
             !(isTrailerPlaying && hideLogoDuringTrailer)
     val heroDescriptionFocus = remember { FocusRequester() }
+    // NxS: the name of the round button you're on, shown under the buttons.
+    val heroActionLabel = remember { mutableStateOf<String?>(null) }
     val libraryAddPainter = rememberRawSvgPainter(rawIconRes = com.nuvio.tv.R.raw.library_add_plus)
     val trailerPainter = rememberRawSvgPainter(rawIconRes = com.nuvio.tv.R.raw.trailer_play_button)
     val strCreator = stringResource(R.string.hero_creator)
@@ -286,7 +288,8 @@ fun HeroContentSection(
                 exit = fadeOut(tween(NuvioMotion.tokens.durations.overlay))
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(
-                    LocalHeroUp provides if (meta.description.isNullOrBlank()) FocusRequester.Cancel else heroDescriptionFocus
+                    LocalHeroUp provides if (meta.description.isNullOrBlank()) FocusRequester.Cancel else heroDescriptionFocus,
+                    LocalHeroActionLabel provides heroActionLabel
                 ) {
                 Column {
                     // NxS: info first (like Prime / Apple TV), then the description, then buttons.
@@ -342,7 +345,7 @@ fun HeroContentSection(
                         onDownloadMovie?.let {
                             ActionIconButton(
                                 icon = Icons.Default.GetApp,
-                                contentDescription = "Download movie",
+                                contentDescription = "Download to watch offline",
                                 onClick = it,
                                 onFocused = onHeroActionFocused
                             )
@@ -427,7 +430,15 @@ fun HeroContentSection(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
+                    // NxS: what the selected round button does, in words.
+                    Text(
+                        text = heroActionLabel.value ?: "",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NuvioTheme.colors.TextSecondary,
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = 8.dp).height(18.dp)
+                    )
+                    Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
 
                     // Live TV fork: when the next episode airs (and Record, when it's in your guide).
                     com.nuvio.tv.livetv.calendar.CalendarNextLine(meta = meta, onFocused = onHeroActionFocused)
@@ -599,13 +610,19 @@ private fun ActionIconButtonPainter(
     enabled: Boolean = true
 ) {
     val heroUp = LocalHeroUp.current
+    val heroLabel = LocalHeroActionLabel.current
     IconButton(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier
             .size(NuvioTheme.spacing.xxxl)
             .onFocusChanged { state ->
-                if (state.isFocused) onFocused()
+                if (state.isFocused) {
+                    heroLabel?.value = contentDescription
+                    onFocused()
+                } else if (heroLabel?.value == contentDescription) {
+                    heroLabel?.value = null
+                }
             }
             .focusProperties { up = heroUp },
         // NxS: round glass buttons that turn white when you're on them.
@@ -652,6 +669,7 @@ private fun ActionIconButton(
     focusRequester: FocusRequester? = null
 ) {
     val heroUp = LocalHeroUp.current
+    val heroLabel = LocalHeroActionLabel.current
     var longPressTriggered by remember { mutableStateOf(false) }
     val longPressKeyTracker = rememberLongPressKeyTracker()
 
@@ -668,7 +686,12 @@ private fun ActionIconButton(
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .size(NuvioTheme.spacing.xxxl)
             .onFocusChanged { state ->
-                if (state.isFocused) onFocused()
+                if (state.isFocused) {
+                    heroLabel?.value = contentDescription
+                    onFocused()
+                } else if (heroLabel?.value == contentDescription) {
+                    heroLabel?.value = null
+                }
             }
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
@@ -1055,3 +1078,6 @@ private fun MetaInfoDivider() {
 
 /** NxS: where Up goes from the hero's buttons (the description above them, when there is one). */
 internal val LocalHeroUp = androidx.compose.runtime.compositionLocalOf { FocusRequester.Cancel }
+
+/** NxS: holds the name of the hero's round button you're on (shown under the buttons). */
+internal val LocalHeroActionLabel = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.MutableState<String?>?> { null }

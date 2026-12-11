@@ -74,7 +74,15 @@ class NxsStreamBadgesViewModel @Inject constructor(
     }
 
     private fun update(groups: List<AddonStreams>) {
-        val text = groups.flatMap { g -> g.streams.map { s -> listOfNotNull(s.name, s.title, s.description, s.quality).joinToString(" ") } }
+        val text = groups.flatMap { g ->
+            g.streams.map { s ->
+                val raw = (listOfNotNull(s.name, s.title, s.description, s.quality, s.behaviorHints?.filename, s.behaviorHints?.bingeGroup) +
+                    s.badges.map { it.name }).joinToString(" ")
+                // Add-ons often write in fancy letters (𝟰𝗞 𝗗𝗩 𝗔𝘁𝗺𝗼𝘀); this turns them into plain ones, and
+                // dots and underscores (2160p.DV.Atmos) into spaces.
+                java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFKC).replace('.', ' ').replace('_', ' ')
+            }
+        }
         _formats.value = formatsIn(text)
     }
 

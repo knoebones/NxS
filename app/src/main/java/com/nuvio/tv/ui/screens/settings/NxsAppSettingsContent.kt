@@ -243,7 +243,7 @@ internal fun NxsAppSettingsContent(
                 item(key = "region") {
                     SettingsGroupCard(
                         title = "Country",
-                        subtitle = "Which country's streaming catalogs to show. Automatic uses this TV's country"
+                        subtitle = "Which country's streaming catalogs and Top 10 to show (United States unless you change it)"
                     ) {
                         ChipRow {
                             items(NXS_REGIONS, key = { it.first }) { (code, label) ->
@@ -317,8 +317,7 @@ private val NXS_SERVICES = listOf(
 )
 
 private val NXS_REGIONS = listOf(
-    "" to "Automatic",
-    "US" to "United States",
+    "" to "United States",
     "GB" to "United Kingdom",
     "CA" to "Canada",
     "AU" to "Australia",

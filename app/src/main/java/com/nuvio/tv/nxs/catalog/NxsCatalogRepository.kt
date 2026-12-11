@@ -132,7 +132,7 @@ class NxsCatalogRepository @Inject constructor(
     /** The country used for what's streaming where: the one chosen in Settings, or the TV's own. */
     val region: String
         get() = com.nuvio.tv.nxs.settings.NxsPrefs.region.value.takeIf { it.length == 2 }
-            ?: Locale.getDefault().country.takeIf { it.length == 2 }?.uppercase() ?: "US"
+            ?: "US" // NxS shows US catalogs unless another country is chosen in Settings
 
     /** Forgets what's been loaded (after the country changes), so Home fetches it afresh. */
     fun clearMemory() {
@@ -227,27 +227,65 @@ class NxsCatalogRepository @Inject constructor(
 
     // ------------------------------------------------------------------ Home
 
+    /**
+     * What's popular on the big streaming services in the chosen country (US unless changed):
+     * the first three pages of TMDB's "streaming here, most popular" list. Home's rows come from
+     * this, so they show what people in that country can watch and are watching.
+     */
+    private suspend fun streamingPool(type: String): List<TmdbDiscoverResult> = cached("pool:$type") {
+        val p = services().flatMap { it.providerIds }.distinct().joinToString("|")
+        coroutineScope {
+            (1..3).map { page ->
+                async {
+                    load {
+                        if (type == "movie") {
+                            tmdbApi.discoverMovies(
+                                apiKey = key, page = page, sortBy = "popularity.desc",
+                                watchRegion = region, withWatchProviders = p, withWatchMonetizationTypes = "flatrate"
+                            )
+                        } else {
+                            tmdbApi.discoverTv(
+                                apiKey = key, page = page, sortBy = "popularity.desc",
+                                watchRegion = region, withWatchProviders = p, withWatchMonetizationTypes = "flatrate"
+                            )
+                        }
+                    }
+                }
+            }.awaitAll().flatten().distinctBy { it.id }
+        }
+    }
+
+    /** Today's trending titles that are streaming in the chosen country, most trending first. */
+    private suspend fun trendingHere(type: String): List<TmdbDiscoverResult> {
+        val pool = streamingPool(type)
+        val here = pool.map { it.id }.toSet()
+        val trending = coroutineScope {
+            (1..2).map { page -> async { load { tmdbApi.getTrendingToday(type, key, page) } } }.awaitAll().flatten()
+        }
+        val trendingHere = trending.filter { it.id in here }
+        val seen = trendingHere.map { it.id }.toSet()
+        // Topped up with the country's most popular, so the row is always full.
+        return trendingHere + pool.filter { it.id !in seen }
+    }
+
     suspend fun heroCandidates(): List<NxsTitle> = cached("hero") {
         coroutineScope {
-            val movies = async { load { tmdbApi.getTrendingToday("movie", key) }.map { it.toTitle(true) } }
-            val shows = async { load { tmdbApi.getTrendingToday("tv", key) }.map { it.toTitle(false) } }
+            val movies = async { trendingHere("movie").map { it.toTitle(true) } }
+            val shows = async { trendingHere("tv").map { it.toTitle(false) } }
             interleave(shows.await(), movies.await()).filter { it.heroUrl != null }.take(6)
         }
     }
 
     suspend fun topTenShowsToday(): List<NxsTitle> = cached("top10tv") {
-        load { tmdbApi.getTrendingToday("tv", key) }.map { it.toTitle(false) }
-            .filter { it.backdropUrl != null }.take(10)
+        trendingHere("tv").map { it.toTitle(false) }.filter { it.backdropUrl != null }.take(10)
     }
 
     suspend fun popularMovies(): List<NxsTitle> = cached("popmovie") {
-        load { tmdbApi.getTitleList("movie", "popular", key) }.map { it.toTitle(true) }
-            .filter { it.backdropUrl != null }
+        streamingPool("movie").map { it.toTitle(true) }.filter { it.backdropUrl != null }
     }
 
     suspend fun popularShows(): List<NxsTitle> = cached("poptv") {
-        load { tmdbApi.getTitleList("tv", "popular", key) }.map { it.toTitle(false) }
-            .filter { it.backdropUrl != null }
+        streamingPool("tv").map { it.toTitle(false) }.filter { it.backdropUrl != null }
     }
 
     // ------------------------------------------------------------------ title artwork
