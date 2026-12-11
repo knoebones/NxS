@@ -853,6 +853,8 @@ private fun VideoLayer(
     val backdropResolved = com.nuvio.tv.livetv.ui.resolveBackdrop(backdrop)
     val accent = NuvioTheme.colors.Secondary
     val glowTop = NuvioTheme.colors.BackgroundElevated
+    // NxS: backdrop drawn full screen behind the tabs (no glow); match it behind the corners.
+    val hoisted = com.nuvio.tv.livetv.ui.LocalHoistGuideBackdrop.current
     Box(
         place
             .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
@@ -862,8 +864,12 @@ private fun VideoLayer(
                 val dx = slot!!.left - root!!.left
                 val dy = slot.top - root.top
                 translate(-dx, -dy) {
-                    drawGuideBackdrop(backdropResolved, root.width, root.height)
-                    drawThemeGlow(accent, glowTop, root.width, SPORTS_GLOW_HEIGHT.toPx(), backdropResolved)
+                    if (hoisted) {
+                        translate(0f, -root.top) { drawGuideBackdrop(backdropResolved, root.width, root.height + root.top) }
+                    } else {
+                        drawGuideBackdrop(backdropResolved, root.width, root.height)
+                        drawThemeGlow(accent, glowTop, root.width, SPORTS_GLOW_HEIGHT.toPx(), backdropResolved)
+                    }
                 }
                 drawRoundRect(
                     color = Color.Black,

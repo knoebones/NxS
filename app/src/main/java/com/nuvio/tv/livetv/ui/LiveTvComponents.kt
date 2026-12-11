@@ -554,6 +554,9 @@ internal object DeadLogos {
  */
 @Composable
 internal fun ThemeGlow(backdrop: String, modifier: Modifier = Modifier) {
+    // NxS: the glow darkens the top of the page, which drew a band under the tabs now that the
+    // backdrop runs behind them; the tabs' own soft shade does that job instead.
+    if (LocalHoistGuideBackdrop.current) return
     val style = resolveBackdrop(backdrop)
     if (style == GuideColors.BLACK_BACKDROP) return
     val accent = NuvioTheme.colors.Secondary

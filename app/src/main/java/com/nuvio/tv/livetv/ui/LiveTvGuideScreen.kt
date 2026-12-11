@@ -2063,7 +2063,10 @@ private fun LiveTvGuideScreenBody(
             val backdropResolved = resolveBackdrop(settings.guideBackdrop)
             val accent = NuvioTheme.colors.Secondary
             val glowTop = NuvioTheme.colors.BackgroundElevated
-            val showGlow = settings.showProgramDetails || settings.showPreview
+            // NxS: with the backdrop drawn across the whole screen behind the tabs, there's no
+            // glow, and the backdrop behind the window is the full-screen one (from the top edge).
+            val hoisted = LocalHoistGuideBackdrop.current
+            val showGlow = !hoisted && (settings.showProgramDetails || settings.showPreview)
             val glowH = with(density) { (if (settings.smallHeader) 150.dp else 220.dp).toPx() }
             val gc = guideInfoGlass(settings.guideInfoBackground)
             val corner = with(density) { liveCorner().toPx() }
@@ -2079,7 +2082,11 @@ private fun LiveTvGuideScreenBody(
                 ) {
                     // Exactly what's behind the window: the guide's freeform backdrop.
                     translate(-left, -top) {
-                        drawGuideBackdrop(backdropResolved, rootW, rb.height)
+                        if (hoisted) {
+                            translate(0f, -rb.top) { drawGuideBackdrop(backdropResolved, rootW, rb.height + rb.top) }
+                        } else {
+                            drawGuideBackdrop(backdropResolved, rootW, rb.height)
+                        }
                         if (showGlow) drawThemeGlow(accent, glowTop, rootW, glowH, backdropResolved)
                         // The preview sits on the header's glass panel; paint that too.
                         val gb = headerGlassBounds

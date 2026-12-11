@@ -75,6 +75,8 @@ class NxsHomeViewModel @Inject constructor(
     /** Card artwork with the title written on it, when TMDB has it. */
     suspend fun artFor(title: NxsTitle): com.nuvio.tv.nxs.catalog.NxsTitleArt = catalog.titleArt(title)
 
+    suspend fun wordmarkFor(service: NxsService): String? = catalog.wordmarkFor(service)
+
     /** A trailer for the hero (TMDB's YouTube trailer, played in-app), or null. */
     suspend fun trailerFor(title: NxsTitle): com.nuvio.tv.data.trailer.TrailerPlaybackSource? {
         trailerCache[title.key]?.takeIf { System.currentTimeMillis() - it.at < TRAILER_TTL_MS }?.let { return it.source }

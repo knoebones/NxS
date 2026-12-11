@@ -176,7 +176,10 @@ fun NxsHomeScreen(
     val hero = (if (prefFollow) focused else null) ?: state.hero.getOrNull(heroIndex)
 
     val topTenKeys = remember(state.topTen) { state.topTen.map { it.key }.toSet() }
-    androidx.compose.runtime.CompositionLocalProvider(LocalTitleArt provides { t -> viewModel.artFor(t) }) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalTitleArt provides { t -> viewModel.artFor(t) },
+        LocalServiceWordmark provides { svc -> viewModel.wordmarkFor(svc) }
+    ) {
     Box(
         Modifier
             .fillMaxSize()
@@ -533,6 +536,9 @@ internal fun TitleRow(
 }
 
 /** Loads a title's artwork for its card (provided by the page). */
+/** Loads a streaming service's logo for its tile (provided by Home). */
+internal val LocalServiceWordmark = androidx.compose.runtime.staticCompositionLocalOf<(suspend (NxsService) -> String?)?> { null }
+
 internal val LocalTitleArt = androidx.compose.runtime.staticCompositionLocalOf<(suspend (NxsTitle) -> com.nuvio.tv.nxs.catalog.NxsTitleArt?)?> { null }
 
 /** Prime-style tag in a card's corner. */
@@ -685,6 +691,13 @@ private fun ServiceTile(service: NxsService, onClick: () -> Unit, onFocus: () ->
     val useBanners by com.nuvio.tv.nxs.settings.NxsPrefs.useInstalledBanners.flow.collectAsStateWithLifecycle()
     val banner = remember(service.key, useBanners) { if (useBanners) installedAppBanner(context, service.key) else null }
     val style = remember(service.key) { tileStyle(service) }
+    // Not installed: the service's real logo (from TMDB) on its colours, like its TV banner.
+    // Its name in text shows only until the logo arrives, or if it can't be loaded.
+    val loadWordmark = LocalServiceWordmark.current
+    val wordmark by androidx.compose.runtime.produceState<String?>(null, service.key, banner == null) {
+        if (banner == null) value = loadWordmark?.invoke(service)
+    }
+    var wordmarkShown by remember(wordmark) { mutableStateOf(false) }
     NxsCard(
         onClick = onClick,
         width = 176.dp,
@@ -707,7 +720,25 @@ private fun ServiceTile(service: NxsService, onClick: () -> Unit, onFocus: () ->
             }
         }
     ) {
-        if (banner == null) {
+        if (banner == null && wordmark != null) {
+            AsyncImage(
+                model = wordmark,
+                contentDescription = service.name,
+                contentScale = ContentScale.Fit,
+                // Colourful logos (Netflix red, Hulu green) as they are; the rest in white on
+                // their brand colour, like their own TV banners.
+                colorFilter = if (service.wordmarkWhite) {
+                    androidx.compose.ui.graphics.ColorFilter.tint(Color.White)
+                } else null,
+                onSuccess = { wordmarkShown = true },
+                onError = { wordmarkShown = false },
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth(0.68f)
+                    .height(44.dp)
+            )
+        }
+        if (banner == null && !wordmarkShown) {
             NxsText(
                 style.text,
                 NxsType.sectionTitle.copy(

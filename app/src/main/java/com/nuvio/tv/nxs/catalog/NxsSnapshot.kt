@@ -79,6 +79,17 @@ internal class NxsDiskCache(context: Context) {
         prefs.edit().putString("badge:$key", now() + SEP + serviceKey).apply()
     }
 
+    /** A streaming service's logo address (looked up from TMDB once a week). */
+    fun readWordmark(serviceKey: String): String? {
+        val parts = prefs.getString("wm:$serviceKey", null)?.split(SEP) ?: return null
+        if (parts.size != 2 || expired(parts[0])) return null
+        return parts[1]
+    }
+
+    fun writeWordmark(serviceKey: String, url: String) {
+        prefs.edit().putString("wm:$serviceKey", now() + SEP + url).apply()
+    }
+
     private fun now() = System.currentTimeMillis().toString()
     private fun expired(ts: String) = (ts.toLongOrNull() ?: 0L) < System.currentTimeMillis() - WEEK_MS
 

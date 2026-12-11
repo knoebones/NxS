@@ -205,6 +205,26 @@ class NxsCatalogRepository @Inject constructor(
 
     suspend fun service(key: String): NxsService? = services().firstOrNull { it.key == key }
 
+    private val wordmarkCache = ConcurrentHashMap<String, String>()
+
+    /**
+     * The service's real logo (its wordmark, e.g. Netflix's red NETFLIX), from TMDB's network
+     * logos, loaded when its tile is shown and kept for a week. Nothing is bundled with the app.
+     */
+    suspend fun wordmarkFor(service: NxsService): String? {
+        wordmarkCache[service.key]?.let { return it }
+        disk.readWordmark(service.key)?.let { wordmarkCache[service.key] = it; return it }
+        val id = service.networkId ?: return null
+        val path = runCatching {
+            kotlinx.coroutines.withTimeout(10_000) { tmdbApi.getNetworkDetails(id, key) }.body()?.logoPath
+        }.getOrNull() ?: KNOWN_WORDMARKS[service.key]
+        // TMDB keeps some logos as SVG; asking for .png gets a picture Android can show.
+        val url = path?.let { "$IMG/w500" + it.replace(".svg", ".png") } ?: return null
+        wordmarkCache[service.key] = url
+        disk.writeWordmark(service.key, url)
+        return url
+    }
+
     // ------------------------------------------------------------------ Home
 
     suspend fun heroCandidates(): List<NxsTitle> = cached("hero") {
@@ -411,3 +431,8 @@ class NxsCatalogRepository @Inject constructor(
         )
     }
 }
+
+/** Logo paths known to be right, used if TMDB can't be reached for one. */
+private val KNOWN_WORDMARKS = mapOf(
+    "netflix" to "/wwemzKWzjKYJFfCeiB57q3r4Bcm.png"
+)
