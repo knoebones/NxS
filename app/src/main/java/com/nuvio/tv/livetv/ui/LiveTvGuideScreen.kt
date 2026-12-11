@@ -3043,7 +3043,7 @@ private fun GuideHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (small) 116.dp else 176.dp)
+            .height(if (small) 124.dp else 204.dp)
             .padding(start = 56.dp, end = 24.dp, top = if (small) 12.dp else 20.dp, bottom = if (small) 4.dp else 6.dp)
             // NxS: no box around the info, straight on the black (like the rest of the app).
             .onGloballyPositioned { onGlassBounds(null) }
@@ -3440,17 +3440,16 @@ private fun GuideRow(
             // the empty row showed a half-hour "No information" block instead.)
             val emptyRowFocused = visible.isEmpty() && focusColumn != null
             if (visible.isEmpty()) {
-                val emptyColors = liveCellColors(
-                    focused = emptyRowFocused,
-                    idle = guideSurface().copy(alpha = 0.55f)
-                )
+                // NxS: no listings: a darker tile with the channel's name; white when you're on it.
+                val emptyColors = if (emptyRowFocused) LiveCellColors(Color.White, Color.White, Color(0xFF0B0C0E))
+                    else LiveCellColors(Color(0xFF1A1B1F), Color.Transparent, Color(0xFFC9CCD2))
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 3.dp)
                         .clip(cellShape)
                         .background(emptyColors.background)
-                        .border(2.dp, if (emptyColors.border == Color.Transparent) Color.White.copy(alpha = 0.09f) else emptyColors.border, cellShape)
+                        .border(if (emptyRowFocused) 2.dp else 0.dp, emptyColors.border, cellShape)
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
@@ -3458,9 +3457,8 @@ private fun GuideRow(
                         // The channel's name, so you can see what the row is (24/7 channels'
                         // names also say what's on). Dim and italic: nothing's actually listed.
                         text = channelName,
-                        color = if (emptyRowFocused) emptyColors.text else NuvioTheme.colors.TextTertiary,
-                        fontSize = gsp(14f),
-                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                        color = emptyColors.text,
+                        fontSize = gsp(15f),
                         fontWeight = if (emptyRowFocused) FontWeight.Bold else FontWeight.Normal,
                         maxLines = 1
                     )
@@ -3468,7 +3466,7 @@ private fun GuideRow(
             }
             // Every show (and gap) but the highlighted one is painted in one go (see GuideRowStrip);
             // the highlighted show stays a full block, so its title can scroll.
-            val gapFill = guideSurface().copy(alpha = 0.55f)
+            val gapFill = Color(0xFF1A1B1F)
             val idleFill = guideSurface()
             val strip = ArrayList<StripItem>()
             if (visible.isNotEmpty()) {
@@ -5290,9 +5288,10 @@ internal const val LONG_PRESS_MS = 550L
 private fun guideRowHeight(s: LiveTvSettings): Dp {
     val h = when (s.effectiveGuideSize) {
         "COMPACT" -> if (s.showProgramTimes) 44.dp else 32.dp
-        "LARGE" -> if (s.showProgramTimes) 64.dp else 47.dp
-        "XLARGE" -> if (s.showProgramTimes) 76.dp else 56.dp
-        else -> if (s.showProgramTimes) 52.dp else 38.dp
+        "LARGE" -> if (s.showProgramTimes) 72.dp else 58.dp
+        "XLARGE" -> if (s.showProgramTimes) 80.dp else 66.dp
+        // NxS: Standard is cable-guide sized (big, easy to read from the couch).
+        else -> if (s.showProgramTimes) 62.dp else 50.dp
     }
     // Two-line channel names need room for two lines of the name.
     if (!s.twoLineChannelNames || !s.showChannelNames) return h
@@ -5308,9 +5307,9 @@ private fun guideRowHeight(s: LiveTvSettings): Dp {
 /** Guide Size: how much bigger (or smaller) the guide's text is than Standard. */
 private fun guideScale(s: LiveTvSettings): Float = when (s.effectiveGuideSize) {
     "COMPACT" -> 0.93f
-    "LARGE" -> 1.2f
+    "LARGE" -> 1.25f
     "XLARGE" -> 1.4f
-    else -> 1f
+    else -> 1.12f
 }
 
 /** The size scale for the guide parts below it (rows, groups); 1 = Standard. */

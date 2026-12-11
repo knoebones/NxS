@@ -37,10 +37,12 @@ internal object GuideColors {
     }
 
     // NxS: guide tiles are a faint white lift on the black (like the mockup), not tinted glass.
+    // Solid dark-grey tiles with white text, like a cable box's guide (not see-through: a
+    // see-through white turned light grey wherever it was dimmed further).
     fun surface(colors: NuvioColorScheme, level: String): Color = when (level) {
-        "solid" -> Color(0xFF17181C)
-        "standard" -> Color.White.copy(alpha = 0.06f)
-        else -> Color.White.copy(alpha = 0.075f)
+        "solid" -> Color(0xFF2A2B30)
+        "standard" -> Color(0xFF232429)
+        else -> Color(0xFF26272C)
     }
 
     fun surfaceVariant(colors: NuvioColorScheme, level: String): Color {
