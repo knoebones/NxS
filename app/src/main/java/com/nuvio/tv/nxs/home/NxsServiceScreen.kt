@@ -1,5 +1,6 @@
 package com.nuvio.tv.nxs.home
 
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -121,8 +122,13 @@ fun NxsServiceScreen(
         LocalTitleArt provides { t -> viewModel.artFor(t) },
         com.nuvio.tv.nxs.design.LocalNxsFocusMemory provides focusMemory
     ) {
+    // Moving back up to the first row scrolls all the way to the top, so the service's logo and
+    // the All / Shows / Movies pills are never left cut off above it.
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     NxsRowsScrolling {
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .background(NxsColors.Canvas),
@@ -180,9 +186,18 @@ fun NxsServiceScreen(
                 }
             }
         }
-        rows.forEach { row ->
+        rows.forEachIndexed { index, row ->
             item(key = "row:${row.title}") {
-                TitleRow(row, state.badges, onOpenTitle) { }
+                Box(
+                    if (index == 0) Modifier.onFocusChanged {
+                        if (it.hasFocus) scope.launch {
+                            kotlinx.coroutines.delay(30) // after the card has been brought into view
+                            listState.animateScrollToItem(0)
+                        }
+                    } else Modifier
+                ) {
+                    TitleRow(row, state.badges, onOpenTitle) { }
+                }
             }
         }
         if (!state.loading && rows.isEmpty() && service != null) {

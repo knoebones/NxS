@@ -356,20 +356,43 @@ class NxsCatalogRepository @Inject constructor(
     private val matchCache = ConcurrentHashMap<String, NxsTitle>()
 
     /**
-     * Finds Netflix's titles on TMDB: the best name match, preferring one that's on Netflix here
-     * ([onNetflix]), so "The Grinch" is the 2018 film Netflix has, not another one.
+     * Finds Netflix's titles on TMDB. Netflix's names aren't always TMDB's ("Dr. Seuss' The
+     * Grinch" is TMDB's "The Grinch"), so: a title that's on Netflix here and whose name matches
+     * (or is part of Netflix's name) wins; a same-name title not on Netflix (like "The Grinch
+     * Musical") only if nothing on Netflix fits.
      */
     private suspend fun matchTitles(names: List<String>, isMovie: Boolean, onNetflix: List<NxsTitle>): List<NxsTitle> = coroutineScope {
         val type = if (isMovie) "movie" else "tv"
+        val netflix = services().firstOrNull { it.key == "netflix" }
+        fun norm(t: String) = t.lowercase(Locale.US).replace("&", "and").replace(Regex("[^a-z0-9 ]"), "").replace(Regex("\\s+"), " ").trim()
         names.map { name ->
             async {
                 matchCache["$type:$name"]?.let { return@async it }
-                val norm = name.lowercase(Locale.US).trim()
-                onNetflix.firstOrNull { it.title.lowercase(Locale.US).trim() == norm }?.let { matchCache["$type:$name"] = it; return@async it }
-                val found = load { tmdbApi.searchMulti(key, name) }.filter { it.mediaType == type }.map { it.toTitle(isMovie) }
-                val pick = found.firstOrNull { it.title.lowercase(Locale.US).trim() == norm && onNetflix.any { n -> n.tmdbId == it.tmdbId } }
-                    ?: found.firstOrNull { it.title.lowercase(Locale.US).trim() == norm }
-                    ?: found.firstOrNull()
+                val want = norm(name)
+                fun fits(t: NxsTitle): Int {
+                    val have = norm(t.title)
+                    return when {
+                        have == want -> 2
+                        have.length >= 4 && (want.endsWith(" $have") || want.startsWith("$have ")) -> 1
+                        else -> 0
+                    }
+                }
+                onNetflix.filter { fits(it) > 0 }.maxByOrNull { fits(it) }?.let { matchCache["$type:$name"] = it; return@async it }
+                // Searched as Netflix writes it and, for names like "Dr. Seuss' The Grinch", without the part before the apostrophe.
+                val queries = listOfNotNull(name, name.substringAfter("' ", "").takeIf { it.length >= 3 })
+                val found = queries.flatMap { q -> load { tmdbApi.searchMulti(key, q) } }
+                    .filter { it.mediaType == type }.distinctBy { it.id }.map { it.toTitle(isMovie) }
+                val candidates = found.filter { fits(it) > 0 }.sortedByDescending { fits(it) }.take(4)
+                var pick: NxsTitle? = null
+                if (netflix != null) {
+                    for (c in candidates) {
+                        val ids = runCatching {
+                            tmdbApi.getTitleWatchProviders(type, c.tmdbId, key).body()?.results?.get(region)?.flatrate.orEmpty().map { it.providerId }
+                        }.getOrDefault(emptyList())
+                        if (ids.any { it in netflix.providerIds }) { pick = c; break }
+                    }
+                }
+                pick = pick ?: candidates.firstOrNull() ?: found.firstOrNull()
                 pick?.also { matchCache["$type:$name"] = it }
             }
         }.awaitAll().filterNotNull().distinctBy { it.key }
