@@ -173,7 +173,12 @@ fun NxsHomeScreen(
     var enteredRows by rememberSaveable { mutableStateOf(false) }
     val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var startFocusDone by rememberSaveable { mutableStateOf(false) }
+    // The trailer plays only while you're on the hero or on a title card, like other streaming
+    // apps: moving to the services row, Continue Watching or the tabs stops it.
+    var heroFocused by remember { mutableStateOf(false) }
+    var rowsFocused by remember { mutableStateOf(false) }
     val hero = (if (prefFollow) focused else null) ?: state.hero.getOrNull(heroIndex)
+    val trailerActive = heroFocused || (rowsFocused && focused != null)
 
     val topTenKeys = remember(state.topTen) { state.topTen.map { it.key }.toSet() }
     androidx.compose.runtime.CompositionLocalProvider(
@@ -187,10 +192,11 @@ fun NxsHomeScreen(
     ) {
         // A trailer starts after resting on a title for a moment (muted, like the reference).
         val trailer by androidx.compose.runtime.produceState<com.nuvio.tv.data.trailer.TrailerPlaybackSource?>(
-            null, hero?.key, prefTrailers, prefTrailerStart
+            null, hero?.key, prefTrailers, prefTrailerStart, trailerActive
         ) {
             value = null
             val title = hero ?: return@produceState
+            if (!trailerActive) return@produceState
             // A short rest on the title first, so moving along a row doesn't start (and stop)
             // a trailer for every card passed. How long is set in Settings.
             val wait = com.nuvio.tv.nxs.settings.NxsPrefs.trailerStartValue().delayMs
@@ -241,6 +247,7 @@ fun NxsHomeScreen(
                 onPrev = { if (state.hero.isNotEmpty()) heroIndex = (heroIndex - 1 + state.hero.size) % state.hero.size },
                 onNext = { if (state.hero.isNotEmpty()) heroIndex = (heroIndex + 1) % state.hero.size },
                 onButtonsFocus = { has ->
+                    heroFocused = has
                     // Back on the hero: it shows today's picks again, not the last card.
                     if (has) focused = null
                 }
@@ -250,7 +257,10 @@ fun NxsHomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .onFocusChanged { if (it.hasFocus && startFocusDone) enteredRows = true },
+                    .onFocusChanged {
+                        rowsFocused = it.hasFocus
+                        if (it.hasFocus && startFocusDone) enteredRows = true
+                    },
                 contentPadding = PaddingValues(top = NxsSpace.xs, bottom = NxsSpace.xxl),
                 verticalArrangement = Arrangement.spacedBy(NxsSpace.lg)
             ) {
