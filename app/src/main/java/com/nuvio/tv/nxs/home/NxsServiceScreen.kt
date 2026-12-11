@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,6 +66,7 @@ class NxsServiceViewModel @Inject constructor(
     private val serviceKey: String = savedStateHandle.get<String>("serviceKey").orEmpty()
 
     suspend fun artFor(title: NxsTitle) = catalog.titleArt(title)
+    suspend fun wordmarkFor(service: com.nuvio.tv.nxs.catalog.NxsService) = catalog.wordmarkFor(service)
     private val _state = MutableStateFlow(NxsServiceState())
     val state: StateFlow<NxsServiceState> = _state.asStateFlow()
 
@@ -107,7 +109,13 @@ fun NxsServiceScreen(
         })
     }.filter { it.items.isNotEmpty() }
 
+    // The service's real logo for the header (as on its Home tile).
+    val wordmark by androidx.compose.runtime.produceState<String?>(null, service?.key) {
+        value = service?.let { viewModel.wordmarkFor(it) }
+    }
+    var wordmarkShown by remember(wordmark) { mutableStateOf(false) }
     androidx.compose.runtime.CompositionLocalProvider(LocalTitleArt provides { t -> viewModel.artFor(t) }) {
+    NxsRowsScrolling {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -120,9 +128,10 @@ fun NxsServiceScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         // The service's own wordmark, like opening its app.
-                        if (service?.wordmarkUrl != null) {
+                        if (service != null && wordmark != null) {
                             AsyncImage(
-                                model = service.wordmarkUrl,
+                                model = wordmark,
+                                onSuccess = { wordmarkShown = true },
                                 contentDescription = service.name,
                                 contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                                 alignment = Alignment.CenterStart,
@@ -132,7 +141,8 @@ fun NxsServiceScreen(
                                 modifier = Modifier.height(52.dp).width(260.dp)
                             )
                             Spacer(Modifier.height(6.dp))
-                        } else if (service != null) {
+                        }
+                        if (service != null && !wordmarkShown) {
                             // The service's name set in its own colours, as on its Home tile.
                             val brand = tileStyle(service)
                             NxsText(
@@ -146,8 +156,6 @@ fun NxsServiceScreen(
                                 color = brand.textColor,
                                 maxLines = 1
                             )
-                        } else {
-                            NxsText("", NxsType.screenTitle, maxLines = 1)
                         }
                         NxsText(
                             when {
@@ -184,6 +192,7 @@ fun NxsServiceScreen(
                 Modifier.padding(start = 40.dp)
             )
         }
+    }
     }
     }
 }

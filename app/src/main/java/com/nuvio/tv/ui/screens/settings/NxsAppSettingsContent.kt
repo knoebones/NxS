@@ -42,6 +42,7 @@ internal fun NxsAppSettingsContent(
     val trailerSound by NxsPrefs.trailerSound.flow.collectAsStateWithLifecycle()
     val trailerStart by NxsPrefs.trailerStart.flow.collectAsStateWithLifecycle()
     val heroFollows by NxsPrefs.heroFollowsFocus.flow.collectAsStateWithLifecycle()
+    val detailsAuto by NxsPrefs.detailsTrailerAuto.flow.collectAsStateWithLifecycle()
     val startOnPlay by NxsPrefs.startOnPlay.flow.collectAsStateWithLifecycle()
     val cw by NxsPrefs.showContinueWatching.flow.collectAsStateWithLifecycle()
     val services by NxsPrefs.showServices.flow.collectAsStateWithLifecycle()
@@ -107,6 +108,12 @@ internal fun NxsAppSettingsContent(
                         subtitle = "The hero plays the trailer of the title you're on",
                         checked = trailersOn,
                         onToggle = { NxsPrefs.trailersOn.set(!trailersOn) }
+                    )
+                    SettingsToggleRow(
+                        title = "Play trailers on Details by themselves",
+                        subtitle = if (detailsAuto) "A title's page starts its trailer after a moment" else "Off: on a title's page, press Trailer to watch it",
+                        checked = detailsAuto,
+                        onToggle = { NxsPrefs.detailsTrailerAuto.set(!detailsAuto) }
                     )
                     SettingsToggleRow(
                         title = "Trailer sound",

@@ -56,6 +56,8 @@ object NxsPrefs {
     val trailerStart = StringPref("trailer_start", TrailerStart.NORMAL.name)
     val heroFollowsFocus = BoolPref("hero_follows_focus", true)
     val startOnPlay = BoolPref("start_on_play", true)
+    /** Details pages start their trailer by themselves (off: only from the Trailer button). */
+    val detailsTrailerAuto = BoolPref("details_trailer_auto", false)
 
     // Cards
     val serviceBadges = BoolPref("card_badges", true)
@@ -71,7 +73,7 @@ object NxsPrefs {
 
     private val all = listOf(
         showContinueWatching, showServices, showTopTen, showPopularMovies, showPopularShows,
-        trailersOn, trailerSound, heroFollowsFocus, startOnPlay,
+        trailersOn, trailerSound, heroFollowsFocus, startOnPlay, detailsTrailerAuto,
         serviceBadges, cardTags, titledArtwork, useInstalledBanners
     )
     private val allStrings = listOf(trailerStart, hiddenServices, region)

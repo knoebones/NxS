@@ -200,7 +200,16 @@ fun NxsHomeScreen(
             // A short rest on the title first, so moving along a row doesn't start (and stop)
             // a trailer for every card passed. How long is set in Settings.
             val wait = com.nuvio.tv.nxs.settings.NxsPrefs.trailerStartValue().delayMs
-            delay(if (viewModel.cachedTrailer(title) != null) (wait * 2 / 3) else wait)
+            if (viewModel.cachedTrailer(title) != null) {
+                delay(wait * 2 / 3)
+            } else {
+                // Start finding the trailer almost at once (after a quarter second, so flicking
+                // past cards doesn't look each one up), and play it once the wait is over: the
+                // lookup and the wait overlap instead of one after the other.
+                delay(250)
+                if (prefTrailers) viewModel.prefetchTrailer(title)
+                delay((wait - 250).coerceAtLeast(0))
+            }
             viewModel.prefetchIds(title)
             if (!prefTrailers) return@produceState
             value = viewModel.trailerFor(title)
@@ -252,11 +261,12 @@ fun NxsHomeScreen(
                     if (has) focused = null
                 }
             )
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+            NxsRowsScrolling {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                    .fillMaxSize()
                     .onFocusChanged {
                         rowsFocused = it.hasFocus
                         if (it.hasFocus && startFocusDone) enteredRows = true
@@ -311,6 +321,8 @@ fun NxsHomeScreen(
                         Modifier.padding(start = PageStart)
                     )
                 }
+            }
+            }
             }
         }
     }
@@ -519,11 +531,17 @@ private fun RowSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(NxsSpace.sm)) {
         NxsSectionHeader(title, Modifier.padding(start = PageStart), note = note)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = PageStart, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            content = content
-        )
+        // Sideways scrolling in a row keeps the normal behaviour (see NxsRowsScrolling).
+        val default = LocalDefaultBringIntoView.current
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides (default ?: androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current)
+        ) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = PageStart, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                content = content
+            )
+        }
     }
 }
 
@@ -836,4 +854,34 @@ private fun installedAppBanner(
         }.getOrNull()
     }
     return null
+}
+
+internal val LocalDefaultBringIntoView =
+    androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.foundation.gestures.BringIntoViewSpec?> { null }
+
+/**
+ * Scrolling down a page of rows: when a card is selected, the page scrolls so the card's row
+ * title stays in view above it (it was being cut in half at the top), with a little room below.
+ */
+@Composable
+internal fun NxsRowsScrolling(content: @Composable () -> Unit) {
+    val default = androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val topRoom = with(density) { 52.dp.toPx() }
+    val bottomRoom = with(density) { 20.dp.toPx() }
+    val spec = remember(default, topRoom, bottomRoom) {
+        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+        object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+            override val scrollAnimationSpec = default.scrollAnimationSpec
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = when {
+                offset < topRoom -> offset - topRoom
+                offset + size > containerSize - bottomRoom -> offset + size - (containerSize - bottomRoom)
+                else -> 0f
+            }
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec,
+        LocalDefaultBringIntoView provides default
+    ) { content() }
 }

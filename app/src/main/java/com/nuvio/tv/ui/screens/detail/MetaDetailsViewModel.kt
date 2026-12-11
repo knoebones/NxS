@@ -398,7 +398,10 @@ class MetaDetailsViewModel @Inject constructor(
     private fun observeTrailerAutoplaySettings() {
         viewModelScope.launch {
             trailerSettingsDataStore.settings.collectLatest { settings ->
-                trailerAutoplayEnabled = settings.enabled
+                // NxS: on Details the trailer starts only from its button, unless "Play trailers
+                // on Details by themselves" is on (Settings → Home & Trailers).
+                trailerAutoplayEnabled = settings.enabled &&
+                    com.nuvio.tv.nxs.settings.NxsPrefs.detailsTrailerAuto.value
                 trailerDelayMs = settings.delaySeconds * 1000L
                 trailerPlayInBackground = settings.playInBackground
                 _uiState.update { state ->
