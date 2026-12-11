@@ -334,6 +334,15 @@ interface TmdbApi {
         @Query("api_key") apiKey: String
     ): Response<TmdbMovieNamesResponse>
 
+    /** NxS: movies, shows and people matching [query], best matches first. */
+    @GET("search/multi")
+    suspend fun searchMulti(
+        @Query("api_key") apiKey: String,
+        @Query("query") query: String,
+        @Query("include_adult") includeAdult: Boolean = false,
+        @Query("page") page: Int = 1
+    ): Response<TmdbDiscoverResponse>
+
     /** Shows whose names match [query]: other shows of a show's name. */
     @GET("search/tv")
     suspend fun searchTv(
@@ -724,6 +733,8 @@ data class TmdbKeywordSearchResult(
 @JsonClass(generateAdapter = true)
 data class TmdbDiscoverResult(
     @Json(name = "id") val id: Int,
+    /** "movie", "tv" or "person" (only in mixed results such as search/multi). */
+    @Json(name = "media_type") val mediaType: String? = null,
     @Json(name = "title") val title: String? = null,
     @Json(name = "name") val name: String? = null,
     @Json(name = "original_title") val originalTitle: String? = null,

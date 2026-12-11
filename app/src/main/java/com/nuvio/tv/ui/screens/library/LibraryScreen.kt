@@ -757,27 +757,22 @@ private fun LibraryViewModeRow(
         Row(horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)) {
             modes.forEach { mode ->
                 val selected = mode == selectedMode
-                Button(
+                // NxS pills: the open one white, the one you're on lifted with a white ring.
+                com.nuvio.tv.nxs.design.NxsPill(
+                    text = when (mode) {
+                        LibraryViewMode.Saved -> stringResource(R.string.library_source_saved)
+                        LibraryViewMode.Cloud -> stringResource(R.string.library_source_cloud)
+                        LibraryViewMode.Servers -> stringResource(R.string.library_source_servers)
+                    },
+                    selected = selected,
                     onClick = { onSelected(mode) },
                     modifier = Modifier
                         .then(if (selected) Modifier.focusRequester(primaryFocusRequester) else Modifier)
                         .semantics {
                             role = Role.Tab
                             this.selected = selected
-                        },
-                    colors = ButtonDefaults.colors(
-                        containerColor = if (selected) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
-                        contentColor = NuvioTheme.colors.TextPrimary
-                    )
-                ) {
-                    Text(
-                        text = when (mode) {
-                            LibraryViewMode.Saved -> stringResource(R.string.library_source_saved)
-                            LibraryViewMode.Cloud -> stringResource(R.string.library_source_cloud)
-                            LibraryViewMode.Servers -> stringResource(R.string.library_source_servers)
                         }
-                    )
-                }
+                )
             }
         }
         trailing?.invoke()
@@ -1386,19 +1381,20 @@ private fun LibraryDropdownPicker(
                 )
                 .onSizeChanged { anchorSize = it }
                 .onFocusChanged { isFocused = it.isFocused },
-            shape = CardDefaults.shape(shape = RoundedCornerShape(14.dp)),
+            // NxS: small, quiet filter chips (dark glass; lifted with a white ring when selected).
+            shape = CardDefaults.shape(shape = RoundedCornerShape(10.dp)),
             colors = CardDefaults.colors(
-                containerColor = NuvioTheme.colors.BackgroundCard,
-                focusedContainerColor = NuvioTheme.colors.FocusBackground
+                containerColor = androidx.compose.ui.graphics.Color(0x10FFFFFF),
+                focusedContainerColor = androidx.compose.ui.graphics.Color(0xFF2E3035)
             ),
             border = CardDefaults.border(
                 border = androidx.tv.material3.Border(
-                    border = BorderStroke(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border),
-                    shape = RoundedCornerShape(14.dp)
+                    border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0x24FFFFFF)),
+                    shape = RoundedCornerShape(10.dp)
                 ),
                 focusedBorder = androidx.tv.material3.Border(
-                    border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                    shape = RoundedCornerShape(14.dp)
+                    border = BorderStroke(2.dp, androidx.compose.ui.graphics.Color.White),
+                    shape = RoundedCornerShape(10.dp)
                 )
             ),
             scale = CardDefaults.scale(
@@ -1406,25 +1402,28 @@ private fun LibraryDropdownPicker(
                 pressedScale = 1.0f
             )
         ) {
-            Column(
+            // NxS: one line, "Type  All ▾".
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xxs)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = NuvioTheme.colors.TextTertiary
+                    style = MaterialTheme.typography.labelMedium,
+                    color = NuvioTheme.colors.TextSecondary,
+                    maxLines = 1
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = value,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
                         color = NuvioTheme.colors.TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1538,10 +1537,8 @@ private fun LibraryActionsRow(
             Button(
                 onClick = onManageLists,
                 enabled = !pending && !isSyncing,
-                colors = ButtonDefaults.colors(
-                    containerColor = NuvioTheme.colors.BackgroundCard,
-                    contentColor = NuvioTheme.colors.TextPrimary
-                )
+                colors = nxsGlassButtonColors(),
+                shape = ButtonDefaults.shape(RoundedCornerShape(12.dp))
             ) {
                 Text(stringResource(R.string.library_manage_lists))
             }
@@ -1549,10 +1546,8 @@ private fun LibraryActionsRow(
         Button(
             onClick = onRefresh,
             enabled = !pending && !isSyncing,
-            colors = ButtonDefaults.colors(
-                containerColor = NuvioTheme.colors.BackgroundCard,
-                contentColor = NuvioTheme.colors.TextPrimary
-            )
+            colors = nxsGlassButtonColors(),
+            shape = ButtonDefaults.shape(RoundedCornerShape(12.dp))
         ) {
             Text(if (isSyncing) stringResource(R.string.library_syncing_btn) else stringResource(R.string.library_sync_btn))
         }
@@ -1585,3 +1580,13 @@ private fun ConfirmDeleteDialog(
         }
     }
 }
+
+/** NxS: glass buttons that turn white when you're on them (as on Details). */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun nxsGlassButtonColors() = ButtonDefaults.colors(
+    containerColor = androidx.compose.ui.graphics.Color(0x29FFFFFF),
+    contentColor = androidx.compose.ui.graphics.Color.White,
+    focusedContainerColor = androidx.compose.ui.graphics.Color.White,
+    focusedContentColor = androidx.compose.ui.graphics.Color(0xFF0B0C0E)
+)

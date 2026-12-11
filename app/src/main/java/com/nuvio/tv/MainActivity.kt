@@ -864,7 +864,8 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
                     LocalFastHorizontalNavigationEnabled provides mainUiPrefs.fastHorizontalNavigationEnabled,
                     LocalRecompositionHighlighterEnabled provides highlighterEnabled,
                     LocalCardDepthStyle provides mainUiPrefs.cardDepthStyle,
-                    LocalLandscapePosterMode provides mainUiPrefs.landscapePosterMode,
+                    // NxS: landscape cards everywhere (Library, full Search, catalogs), like Home.
+                    LocalLandscapePosterMode provides true,
                     LocalAlwaysBackdropWithLogo provides mainUiPrefs.alwaysBackdropWithLogo,
                     LocalMemberAccess provides mainUiPrefs.memberAccess,
                     LocalAmbientIdleController provides ambientIdleController,
@@ -3089,6 +3090,8 @@ private fun NxsTopNavScaffold(
     val requesters = remember(tabRoutes) { tabRoutes.associateWith { FocusRequester() } }
     val contentFocusRequester = remember { FocusRequester() }
     var barHasFocus by remember { mutableStateOf(false) }
+    // NxS Search slides in over the page (opened from the magnifier in the tabs).
+    var searchOpen by remember { mutableStateOf(false) }
     // Picking a tab keeps you on the tabs: pages that select something of their own when they
     // open (Library's filters, Home's Play) don't pull the cursor down. For a moment after the
     // click the tab takes focus back; any key you press ends that, so you move only yourself.
@@ -3204,8 +3207,18 @@ private fun NxsTopNavScaffold(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    tabs.filter { !it.pinnedBottom }.forEach { item ->
+                    tabs.filter { !it.pinnedBottom }.sortedBy { if (it.route == Screen.Search.route) 0 else 1 }.forEach { item ->
                         key(item.route) {
+                            // Search is the magnifier at the start; it opens over the page.
+                            if (item.route == Screen.Search.route) {
+                                com.nuvio.tv.nxs.search.NxsSearchTab(
+                                    onClick = {
+                                        keyboardController?.hide()
+                                        searchOpen = true
+                                    },
+                                    modifier = Modifier.focusRequester(requesters.getValue(item.route))
+                                )
+                            } else
                             com.nuvio.tv.nxs.design.NxsPill(
                                 text = item.label,
                                 selected = selectedDrawerRoute == item.route,
@@ -3283,5 +3296,28 @@ private fun NxsTopNavScaffold(
                 )
             }
                 }
+        // NxS Search, over the page. Picking a title opens its details; Back closes it and puts
+        // the cursor back on the magnifier.
+        com.nuvio.tv.nxs.search.NxsSearchOverlay(
+            visible = searchOpen,
+            onClose = {
+                searchOpen = false
+                runCatching { requesters[Screen.Search.route]?.requestFocus() }
+            },
+            onOpenTitle = { title ->
+                searchOpen = false
+                navController.navigate(
+                    Screen.Detail.createRoute(
+                        itemId = title.detailId,
+                        itemType = title.detailType,
+                        heroBackdropUrl = title.heroUrl
+                    )
+                )
+            },
+            onOpenFullSearch = {
+                searchOpen = false
+                navigateToDrawerRoute(navController, currentRoute, Screen.Search.route)
+            }
+        )
     }
 }

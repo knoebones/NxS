@@ -299,6 +299,25 @@ class NxsCatalogRepository @Inject constructor(
         streamingPool("tv").map { it.toTitle(false) }.filter { it.backdropUrl != null }
     }
 
+    // ------------------------------------------------------------------ search
+
+    /** Movies and shows matching [query] (TMDB), best matches first; pages 1–2. */
+    suspend fun search(query: String): List<NxsTitle> {
+        val q = query.trim()
+        if (q.length < 2) return emptyList()
+        return cached("search:${q.lowercase()}") {
+            coroutineScope {
+                (1..2).map { page -> async { load { tmdbApi.searchMulti(key, q, page = page) } } }.awaitAll().flatten()
+            }.filter { it.mediaType == "movie" || it.mediaType == "tv" }
+                .distinctBy { "${it.mediaType}:${it.id}" }
+                .map { it.toTitle(it.mediaType == "movie") }
+        }
+    }
+
+    /** What's popular right now in the chosen country, for Search before anything is typed. */
+    suspend fun popularNow(): List<NxsTitle> =
+        interleave(topTenShowsToday(), popularMovies().take(10)).take(12)
+
     // ------------------------------------------------------------------ title artwork
 
     private val artCache = ConcurrentHashMap<String, NxsTitleArt>()
