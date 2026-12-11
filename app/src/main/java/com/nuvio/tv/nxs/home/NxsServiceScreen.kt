@@ -114,7 +114,13 @@ fun NxsServiceScreen(
         value = service?.let { viewModel.wordmarkFor(it) }
     }
     var wordmarkShown by remember(wordmark) { mutableStateOf(false) }
-    androidx.compose.runtime.CompositionLocalProvider(LocalTitleArt provides { t -> viewModel.artFor(t) }) {
+    // Coming back here puts the cursor back on the card you left from.
+    val focusMemory = com.nuvio.tv.nxs.design.rememberNxsFocusMemory()
+    com.nuvio.tv.nxs.design.NxsRestoreFocus(focusMemory)
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalTitleArt provides { t -> viewModel.artFor(t) },
+        com.nuvio.tv.nxs.design.LocalNxsFocusMemory provides focusMemory
+    ) {
     NxsRowsScrolling {
     LazyColumn(
         modifier = Modifier

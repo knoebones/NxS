@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import com.nuvio.tv.nxs.design.nxsRemembered
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -181,9 +182,13 @@ fun NxsHomeScreen(
     val trailerActive = heroFocused || (rowsFocused && focused != null)
 
     val topTenKeys = remember(state.topTen) { state.topTen.map { it.key }.toSet() }
+    // Coming back to Home puts the cursor back on the card you left from.
+    val focusMemory = com.nuvio.tv.nxs.design.rememberNxsFocusMemory()
+    com.nuvio.tv.nxs.design.NxsRestoreFocus(focusMemory)
     androidx.compose.runtime.CompositionLocalProvider(
         LocalTitleArt provides { t -> viewModel.artFor(t) },
-        LocalServiceWordmark provides { svc -> viewModel.wordmarkFor(svc) }
+        LocalServiceWordmark provides { svc -> viewModel.wordmarkFor(svc) },
+        com.nuvio.tv.nxs.design.LocalNxsFocusMemory provides focusMemory
     ) {
     Box(
         Modifier
@@ -278,7 +283,7 @@ fun NxsHomeScreen(
                     item(key = "cw") {
                         RowSection("Continue Watching") {
                             items(shownContinue, key = { it.rowKey() }) { item ->
-                                ContinueCard(item, onClick = { onContinueWatching(item) }, onFocus = { focused = null })
+                                ContinueCard(item, onClick = { onContinueWatching(item) }, onFocus = { focused = null }, modifier = Modifier.nxsRemembered("cw:${item.rowKey()}"))
                             }
                         }
                     }
@@ -287,7 +292,7 @@ fun NxsHomeScreen(
                     item(key = "services") {
                         RowSection("Streaming services") {
                             items(shownServices, key = { it.key }) { service ->
-                                ServiceTile(service, onClick = { onOpenService(service.key) }, onFocus = { focused = null })
+                                ServiceTile(service, onClick = { onOpenService(service.key) }, onFocus = { focused = null }, modifier = Modifier.nxsRemembered("svc:${service.key}"))
                             }
                         }
                     }
@@ -304,7 +309,7 @@ fun NxsHomeScreen(
                                         maxLines = 1
                                     )
                                     Spacer(Modifier.width(4.dp))
-                                    NxsTitleCard(title, state.badges[title.key], { openTitle(title) }, { focused = title })
+                                    NxsTitleCard(title, state.badges[title.key], { openTitle(title) }, { focused = title }, modifier = Modifier.nxsRemembered("top:${title.key}"))
                                 }
                             }
                         }
@@ -495,11 +500,14 @@ private fun HeroInfo(
                 "Play", onClick = onPlay, style = NxsButtonStyle.Primary, icon = Icons.Rounded.PlayArrow,
                 modifier = Modifier
                     .focusRequester(playFocus)
+                    .nxsRemembered("hero:play")
                     .onFocusChanged { playFocused = it.isFocused }
             )
             NxsButton(
                 "More info", onClick = onInfo, icon = Icons.Outlined.Info,
-                modifier = Modifier.onFocusChanged { infoFocused = it.isFocused }
+                modifier = Modifier
+                    .nxsRemembered("hero:info")
+                    .onFocusChanged { infoFocused = it.isFocused }
             )
         }
         if (pages > 1) {
@@ -557,7 +565,8 @@ internal fun TitleRow(
         items(row.items, key = { it.key }) { title ->
             NxsTitleCard(
                 title, badges[title.key], { onOpenTitle(title) }, { onFocusTitle(title) },
-                tag = cardTag(title, topTenKeys)
+                tag = cardTag(title, topTenKeys),
+                modifier = Modifier.nxsRemembered("row:${row.title}:${title.key}")
             )
         }
     }
@@ -588,7 +597,8 @@ internal fun NxsTitleCard(
     onFocused: () -> Unit,
     width: Dp = CardWidth,
     height: Dp = CardHeight,
-    tag: String? = null
+    tag: String? = null,
+    modifier: Modifier = Modifier
 ) {
     val loadArt = LocalTitleArt.current
     val art by androidx.compose.runtime.produceState<com.nuvio.tv.nxs.catalog.NxsTitleArt?>(null, title.key) {
@@ -608,6 +618,7 @@ internal fun NxsTitleCard(
     var logoFailed by remember(logo) { mutableStateOf(false) }
     NxsCard(
         onClick = onClick,
+        modifier = modifier,
         width = width,
         height = height,
         onFocus = { if (it) onFocused() },
@@ -712,7 +723,7 @@ internal fun tileStyle(service: NxsService): TileStyle = when (service.key) {
 }
 
 @Composable
-private fun ServiceTile(service: NxsService, onClick: () -> Unit, onFocus: () -> Unit) {
+private fun ServiceTile(service: NxsService, onClick: () -> Unit, onFocus: () -> Unit, modifier: Modifier = Modifier) {
     // When the service's own app is installed, its tile is that app's TV banner (the same picture
     // as on the Google TV home screen). Otherwise its name, in its colours, fills the tile.
     val context = LocalContext.current
@@ -728,6 +739,7 @@ private fun ServiceTile(service: NxsService, onClick: () -> Unit, onFocus: () ->
     var wordmarkShown by remember(wordmark) { mutableStateOf(false) }
     NxsCard(
         onClick = onClick,
+        modifier = modifier,
         width = 176.dp,
         height = 99.dp,
         onFocus = { if (it) onFocus() },
@@ -784,7 +796,7 @@ private fun ServiceTile(service: NxsService, onClick: () -> Unit, onFocus: () ->
 }
 
 @Composable
-private fun ContinueCard(item: ContinueWatchingItem, onClick: () -> Unit, onFocus: () -> Unit) {
+private fun ContinueCard(item: ContinueWatchingItem, onClick: () -> Unit, onFocus: () -> Unit, modifier: Modifier = Modifier) {
     val (name, subtitle, image, fraction) = when (item) {
         is ContinueWatchingItem.InProgress -> {
             val p = item.progress
@@ -806,7 +818,7 @@ private fun ContinueCard(item: ContinueWatchingItem, onClick: () -> Unit, onFocu
             subtitle = subtitle,
             progress = fraction,
             onClick = onClick,
-            modifier = Modifier.onFocusChanged { if (it.isFocused) onFocus() },
+            modifier = modifier.onFocusChanged { if (it.isFocused) onFocus() },
             art = if (image != null) {
                 { AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
             } else null

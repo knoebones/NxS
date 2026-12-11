@@ -3215,6 +3215,7 @@ private fun NxsTopNavScaffold(
                                     navigateToDrawerRoute(navController, currentRoute, item.route)
                                     holdTab = item.route
                                     holdToken += 1
+                                    com.nuvio.tv.nxs.design.NxsTabHold.until = System.currentTimeMillis() + 1500
                                 },
                                 modifier = Modifier.focusRequester(requesters.getValue(item.route)),
                                 large = true,
@@ -3241,6 +3242,7 @@ private fun NxsTopNavScaffold(
                                     navigateToDrawerRoute(navController, currentRoute, item.route)
                                     holdTab = item.route
                                     holdToken += 1
+                                    com.nuvio.tv.nxs.design.NxsTabHold.until = System.currentTimeMillis() + 1500
                                 },
                                 modifier = Modifier.focusRequester(requesters.getValue(item.route)),
                                 icon = Icons.Rounded.NxsSettingsIcon.takeIf { item.route == Screen.Settings.route },
