@@ -325,9 +325,39 @@ internal fun resolveBackdrop(style: String): String {
     return GuideColors.backdrop(style, NuvioTheme.colors)
 }
 
+/**
+ * NxS: with the tabs across the top, Live TV's pages start below them. Their backdrop is drawn
+ * by the top-tabs frame instead, across the whole screen (behind the tabs too), so it runs
+ * seamlessly to the top edge like Prime Video, rather than stopping in a hard line under a
+ * black band. Pages inside that frame register their backdrop here and draw none themselves.
+ */
+object NxsHoistedBackdrop {
+    private val styles = androidx.compose.runtime.mutableStateListOf<String>()
+    /** The backdrop of the page on screen (the newest one, during a page change), if any. */
+    val current: String? get() = styles.lastOrNull()
+    internal fun add(style: String) { styles.add(style) }
+    internal fun remove(style: String) { styles.remove(style) }
+}
+
+/** True inside the NxS top-tabs frame: pages leave their backdrop to the frame. */
+val LocalHoistGuideBackdrop = androidx.compose.runtime.compositionLocalOf { false }
+
 /** Paints the backdrop; scales with the screen (fixed-pixel sizes looked tiny on 4K, huge at 720p). */
 @Composable
 internal fun Modifier.guideBackdrop(styleKey: String): Modifier {
+    if (LocalHoistGuideBackdrop.current) {
+        DisposableEffect(styleKey) {
+            NxsHoistedBackdrop.add(styleKey)
+            onDispose { NxsHoistedBackdrop.remove(styleKey) }
+        }
+        return this
+    }
+    return guideBackdropPainted(styleKey)
+}
+
+/** Draws the backdrop itself (used by the NxS frame for the hoisted one). */
+@Composable
+fun Modifier.guideBackdropPainted(styleKey: String): Modifier {
     val style = resolveBackdrop(styleKey)
     if (style == GuideColors.BLACK_BACKDROP) return this.background(Color.Black)
     // One modifier per style, kept across redraws. Built fresh on every pass, its picture was

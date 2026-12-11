@@ -808,7 +808,9 @@ private fun HeroBackdrop(e: CalendarEntry?, use24h: Boolean) {
                         blendMode = BlendMode.DstIn
                     )
                     drawRect(
-                        Brush.verticalGradient(0f to Color.Black, 0.55f to Color.Black, 0.8f to Color.Black.copy(alpha = 0.45f), 1f to Color.Transparent),
+                        // NxS: also fades in at the top, so the picture melts into the backdrop under the
+                        // tabs instead of starting in a hard line.
+                        Brush.verticalGradient(0f to Color.Transparent, 0.14f to Color.Black, 0.55f to Color.Black, 0.8f to Color.Black.copy(alpha = 0.45f), 1f to Color.Transparent),
                         blendMode = BlendMode.DstIn
                     )
                 }

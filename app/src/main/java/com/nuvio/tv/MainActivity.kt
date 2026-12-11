@@ -53,6 +53,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings as NxsSettingsIcon
+import com.nuvio.tv.livetv.ui.guideBackdropPainted
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -3114,17 +3115,26 @@ private fun NxsTopNavScaffold(
     // Home's picture runs full screen under the tabs (like Prime Video and Netflix); other
     // pages start below them.
     val underBar = currentRoute == Screen.Home.route
+    // Live TV's pages (guide, Calendar, Sports, Recordings…) have a coloured backdrop; it's drawn
+    // here across the whole screen, behind the tabs, so there's no black band above the page.
+    val hoistedBackdrop = com.nuvio.tv.livetv.ui.NxsHoistedBackdrop.current
     Box(
         Modifier
             .fillMaxSize()
             .background(com.nuvio.tv.nxs.design.NxsColors.Canvas)
     ) {
+        if (hoistedBackdrop != null) {
+            key(hoistedBackdrop) {
+                Box(Modifier.fillMaxSize().guideBackdropPainted(hoistedBackdrop))
+            }
+        }
         Box(
             Modifier
                 .fillMaxSize()
                 .padding(top = if (showBar && !underBar) 84.dp else 0.dp)
         ) {
             CompositionLocalProvider(
+                com.nuvio.tv.livetv.ui.LocalHoistGuideBackdrop provides true,
                 LocalSidebarExpanded provides false,
                 LocalRootContentInset provides 0.dp,
                 LocalForkPageInset provides 0.dp,
