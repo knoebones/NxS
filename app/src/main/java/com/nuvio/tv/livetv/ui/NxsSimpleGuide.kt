@@ -262,3 +262,53 @@ private fun BigChoice(label: String, modifier: Modifier, onClick: () -> Unit) {
         )
     }
 }
+
+/**
+ * NxS guide: "More…": every group in a plain list (with how many channels each has), plus the
+ * Country choice at the top when the playlist names its groups by country.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun NxsGroupsDialog(
+    groups: List<ChannelGroup>,
+    selectedId: String?,
+    countryLabel: String?,
+    onCountry: () -> Unit,
+    onDismiss: () -> Unit,
+    onPick: (ChannelGroup) -> Unit
+) {
+    val list = remember(groups) { groups.filter { it.id != ChannelGroup.SEARCH } }
+    val start = list.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+    val first = remember { FocusRequester() }
+    val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (start - 2).coerceAtLeast(0))
+    LiveDialog(onDismiss = onDismiss, width = 560.dp) {
+        LiveText("All categories", size = 26.sp, weight = FontWeight.ExtraBold)
+        Spacer(Modifier.height(12.dp))
+        if (countryLabel != null) {
+            BigChoice("🌎  Country: $countryLabel  ▾", Modifier, onCountry)
+            Spacer(Modifier.height(10.dp))
+        }
+        androidx.compose.foundation.lazy.LazyColumn(
+            state = state,
+            modifier = Modifier.height(420.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            itemsIndexed(list, key = { _, g -> g.id }) { i, g ->
+                val label = when (g.id) {
+                    ChannelGroup.FAVORITES -> "★  My Channels"
+                    ChannelGroup.RECENT -> "Recent"
+                    ChannelGroup.ALL -> "All channels"
+                    else -> g.title
+                } + (if (g.locked) "  🔒" else "") + (if (g.id == selectedId) "  ✓" else "")
+                BigChoice(
+                    label + if (g.count > 0) "   (${g.count})" else "",
+                    if (i == start) Modifier.focusRequester(first) else Modifier
+                ) { onPick(g) }
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        delay(80)
+        runCatching { first.requestFocus() }
+    }
+}

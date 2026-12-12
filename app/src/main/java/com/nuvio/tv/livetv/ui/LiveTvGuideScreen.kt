@@ -517,6 +517,9 @@ private fun LiveTvGuideScreenBody(
     var optionsTarget by remember { mutableStateOf<MenuTarget?>(null) }
     // NxS simple guide: the categories row above the guide.
     val categoryFocus = remember { FocusRequester() }
+    // NxS guide: the new guide on/off, and its list of every group (More…).
+    val nxsGuideOn by com.nuvio.tv.nxs.settings.NxsPrefs.nxsGuide.flow.collectAsStateWithLifecycle()
+    var nxsGroupsOpen by remember { mutableStateOf(false) }
     var stationPicker by remember { mutableStateOf<LiveChannel?>(null) }
     // Program info opened from the hold-OK menu: Back goes back to that menu (on Program info).
     var infoFromMenu by remember { mutableStateOf(false) }
@@ -1241,7 +1244,7 @@ private fun LiveTvGuideScreenBody(
         enabled = !fullscreen && !fullscreenComing && gridFocused && !groupsOpen &&
             !visibilityMode && !reorderActive && !groupReorderMode && !favoritesMode && !copyPickMode &&
             !copyTargetPicker && copyPickerFor == null && pinGroup == null && menuTarget == null &&
-            !guideGearOpen && manualRecordingFor == null && infoTarget == null && optionsTarget == null && stationPicker == null && !searchOpen && !countryPickerOpen &&
+            !guideGearOpen && manualRecordingFor == null && infoTarget == null && optionsTarget == null && stationPicker == null && !searchOpen && !countryPickerOpen && !nxsGroupsOpen &&
             textPrompt == null && groupMenu == null && playlistMenu == null && !epgListsOpen
     ) { action ->
         lastKeyAt = System.currentTimeMillis()
@@ -1370,6 +1373,66 @@ private fun LiveTvGuideScreenBody(
                     else Modifier
                 )
         ) {
+            if (nxsGuideOn && !visibilityMode && !reorderActive && !favoritesMode && !copyPickMode &&
+                groupVisibilityList == null && !groupReorderMode) {
+                // NxS: the new guide (the classic one below is kept for the editing modes and as
+                // a choice in Live TV settings).
+                NxsGuide(
+                    channels = channels,
+                    programsFor = { ch -> (displayPrograms[ch.key] ?: programs[ch.key]).orEmpty() },
+                    channelName = { guideChannelName(it) },
+                    now = now,
+                    row = row,
+                    onRow = { row = it },
+                    groups = ui.groups,
+                    selectedGroupId = ui.selectedGroupId,
+                    favorites = user.favorites.toSet(),
+                    playingKey = ui.rowKey(playback.channelKey),
+                    playingName = playback.channelKey?.let { k -> ui.channels.firstOrNull { it.key == ui.rowKey(k) } ?: viewModel.channelByKey(k) }?.let { guideChannelName(it) },
+                    buffering = playback.isBuffering,
+                    playbackError = playback.error,
+                    use24h = settings.use24HourClock,
+                    showNumbers = settings.showChannelNumbers,
+                    emptyTitle = when {
+                        !ui.hasSources -> "No playlists yet"
+                        status.loading -> status.message ?: "Loading…"
+                        ui.selectedGroupId == ChannelGroup.SEARCH -> if (ui.searchQuery.isBlank()) "Search channels" else "No channels match \"${ui.searchQuery}\""
+                        else -> "No channels in this group"
+                    },
+                    emptyBody = when {
+                        !ui.hasSources -> "Add your IPTV login in Settings › Live TV."
+                        status.loading -> "Big playlists can take a few minutes the first time."
+                        else -> "Press Up to pick another category."
+                    },
+                    gridFocus = gridFocus,
+                    categoryFocus = categoryFocus,
+                    gearFocus = guideGearFocus,
+                    onPreviewBounds = { previewBounds = it },
+                    onWatch = { ch -> playChannel(ch) },
+                    onLater = { ch, p -> optionsTarget = MenuTarget(ch, GuideBlock(p.startMs, p.stopMs, p)) },
+                    onEarlier = { ch, p -> if (viewModel.playCatchup(ch, p)) goFullscreen() },
+                    onMenu = { ch, p -> menuOnInfo = false; menuTarget = MenuTarget(ch, p?.let { GuideBlock(it.startMs, it.stopMs, it) }) },
+                    onDigit = { d -> if (numberBuffer.length < 5) numberBuffer += d.toString() },
+                    onPickGroup = { g, fromOk ->
+                        if (g.locked) {
+                            pinGroup = g
+                            pinWrong = false
+                        } else {
+                            if (g.id != ui.selectedGroupId) {
+                                viewModel.selectGroup(g.id)
+                                row = 0
+                            }
+                            if (fromOk) scope.launch { delay(60); runCatching { gridFocus.requestFocus() } }
+                        }
+                    },
+                    onSearch = { searchOpen = true },
+                    onMoreGroups = { nxsGroupsOpen = true },
+                    onGear = { guideGearOpen = true },
+                    onRecordings = onOpenRecordings,
+                    onMultiview = onOpenMultiview,
+                    onLastChannel = { viewModel.previousChannel()?.let { playChannel(it) } }
+                )
+            } else {
             // ---------------------------------------------------------------- header
             GuideHeader(
                 channel = headerChannel,
@@ -2071,6 +2134,7 @@ private fun LiveTvGuideScreenBody(
             }
             // NxS simple guide: what the buttons do, always at the bottom.
             if (ui.hasSources && channels.isNotEmpty()) NxsGuideHintBar()
+            }
         }
         }
 
@@ -2929,6 +2993,22 @@ private fun LiveTvGuideScreenBody(
                     infoTarget = MenuTarget(ch, GuideBlock(p.startMs, p.stopMs, p))
                 },
                 onDismiss = { showsQuery = null }
+            )
+        }
+        if (nxsGroupsOpen) {
+            NxsGroupsDialog(
+                groups = ui.groups,
+                selectedId = ui.selectedGroupId,
+                countryLabel = if (ui.countries.isNotEmpty()) GroupCountry.label(ui.country) else null,
+                onCountry = { nxsGroupsOpen = false; countryPickerOpen = true },
+                onDismiss = { nxsGroupsOpen = false },
+                onPick = { g ->
+                    nxsGroupsOpen = false
+                    if (g.locked) { pinGroup = g; pinWrong = false } else {
+                        if (g.id != ui.selectedGroupId) { viewModel.selectGroup(g.id); row = 0 }
+                        scope.launch { delay(80); runCatching { gridFocus.requestFocus() } }
+                    }
+                }
             )
         }
         if (countryPickerOpen) {

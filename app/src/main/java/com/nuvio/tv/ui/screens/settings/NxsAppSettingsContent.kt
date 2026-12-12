@@ -102,6 +102,17 @@ internal fun NxsAppSettingsContent(
                 }
             }
 
+            item(key = "nxsguide") {
+                val nxsGuide by NxsPrefs.nxsGuide.flow.collectAsStateWithLifecycle()
+                SettingsGroupCard(title = "Live TV guide") {
+                    SettingsToggleRow(
+                        title = "New NxS guide",
+                        subtitle = if (nxsGuide) "The cable-style guide. Turn off for the classic guide" else "Off: the classic guide",
+                        checked = nxsGuide,
+                        onToggle = { NxsPrefs.nxsGuide.set(!nxsGuide) }
+                    )
+                }
+            }
             item(key = "trailers") {
                 SettingsGroupCard(title = "Trailers") {
                     SettingsToggleRow(

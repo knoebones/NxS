@@ -3021,7 +3021,8 @@ class LiveTvPlaybackController @Inject constructor(
         if (!autoReconnect || attempt > MAX_RECONNECTS) return
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
-            delay((attempt * 2_000L).coerceAtMost(10_000L))
+            // NxS: the first try comes quickly (a dropped live stream usually just needs asking again).
+            delay(if (attempt == 1) 700L else (attempt * 2_000L).coerceAtMost(10_000L))
             val ch = currentChannel ?: return@launch
             if (activeStalkerRef != null) {
                 restartStalker(if (_state.value.catchupTitle != null) _player?.currentPosition ?: 0L else 0L)
