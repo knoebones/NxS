@@ -134,10 +134,7 @@ internal class LiveTvMediaSourceBuilder(
         // stream's format is known. Ordinary playback retains its narrower TS-only boundary.
         val continuousTransport = continuousTs && isLive &&
             (configuration.mimeType == MimeTypes.VIDEO_MP2T ||
-                (requireMediaPreparation && configuration.mimeType == null) ||
-                // NxS: plain ".ts" live links too, so a connection the provider closes is
-                // opened again in place (see ContinuousTsDataSourceFactory).
-                (configuration.mimeType == null && configuration.uri.path?.endsWith(".ts", ignoreCase = true) == true)) &&
+                (requireMediaPreparation && configuration.mimeType == null)) &&
             configuration.uri.scheme?.lowercase() in setOf("http", "https")
         val progressiveHttp = if (continuousTransport) ContinuousTsDataSourceFactory(http) else http
         val transport = trackProgressiveHttp?.invoke(progressiveHttp) ?: progressiveHttp

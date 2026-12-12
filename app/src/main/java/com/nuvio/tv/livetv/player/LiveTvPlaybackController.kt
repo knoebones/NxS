@@ -3014,7 +3014,11 @@ class LiveTvPlaybackController @Inject constructor(
                     (currentUrl?.let { " · ${redact(it)}" } ?: "")
             )
         }
-        _state.value = _state.value.copy(error = reason, isBuffering = false, reconnectAttempt = attempt)
+        // NxS: a live stream the provider simply closed gets one quick, quiet try first (the
+        // picture holds and it shows as loading, not "Reconnecting…"); anything after that, or
+        // any other failure, shows as before.
+        val quiet = attempt == 1 && reason == "Stream ended" && _state.value.catchupTitle == null
+        _state.value = _state.value.copy(error = if (quiet) null else reason, isBuffering = quiet, reconnectAttempt = attempt)
         if (_state.value.catchupTitle == null && attempt == 2) {
             currentChannel?.let { if (tryChannelBackup(it, "failed")) return }
         }
