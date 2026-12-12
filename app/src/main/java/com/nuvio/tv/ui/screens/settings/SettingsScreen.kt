@@ -197,7 +197,23 @@ private sealed interface ExperienceModeLoadState {
 }
 
 @Composable
-private fun settingsSectionSpec(category: SettingsCategory): SettingsSectionSpec = when (category) {
+private fun settingsSectionSpec(category: SettingsCategory, essential: Boolean = false): SettingsSectionSpec {
+    // NxS simple settings: plain names in Essential.
+    if (essential) {
+        val simple = when (category) {
+            SettingsCategory.NXS -> "Everyday"
+            SettingsCategory.ABOUT -> "Help & about"
+            SettingsCategory.CONTENT_DISCOVERY -> "Add-ons"
+            SettingsCategory.TRACKING -> "Trakt"
+            else -> null
+        }
+        if (simple != null) return settingsSectionSpecFull(category).copy(title = simple)
+    }
+    return settingsSectionSpecFull(category)
+}
+
+@Composable
+private fun settingsSectionSpecFull(category: SettingsCategory): SettingsSectionSpec = when (category) {
     SettingsCategory.SEARCH -> SettingsSectionSpec(category, stringResource(R.string.main_settings_search_title), Icons.Default.Search, destination = SettingsSectionDestination.Inline)
     SettingsCategory.ACCOUNT -> SettingsSectionSpec(category, stringResource(R.string.settings_account), Icons.Default.Person, destination = SettingsSectionDestination.Inline)
     SettingsCategory.PROFILES -> SettingsSectionSpec(category, stringResource(R.string.settings_profiles), Icons.Default.People, destination = SettingsSectionDestination.Inline)
@@ -274,7 +290,7 @@ fun SettingsScreen(
             showClassic = showClassic == true
         )
     }
-    val visibleSections = visibleCategories.map { category -> settingsSectionSpec(category) }
+    val visibleSections = visibleCategories.map { category -> settingsSectionSpec(category, isEssentialMode) }
 
     val isRtl = isRtlLayout()
     val isHorizonStyle = NuvioTheme.settingsUiStyle == SettingsUiStyle.HORIZON
@@ -1206,7 +1222,11 @@ private fun SettingsDetailPane(
                 null
             }
         )
-        SettingsCategory.NXS -> NxsAppSettingsContent(
+        // NxS simple settings: in Essential this page is "Everyday", the everyday choices.
+        SettingsCategory.NXS -> if (isEssentialMode) NxsEverydaySettingsContent(
+            onSetMode = { experienceModeViewModel.setMode(it) },
+            initialFocusRequester = if (allowDetailAutofocus) contentFocusRequesters[SettingsCategory.NXS] else null
+        ) else NxsAppSettingsContent(
             isEssentialMode = isEssentialMode,
             onSetMode = { experienceModeViewModel.setMode(it) },
             initialFocusRequester = if (allowDetailAutofocus) {

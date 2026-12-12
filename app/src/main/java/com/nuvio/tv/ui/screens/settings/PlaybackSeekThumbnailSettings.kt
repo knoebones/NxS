@@ -59,27 +59,23 @@ internal fun PlaybackSeekThumbnailSection() {
         enabled = s.enabled,
         onToggle = { update { it.copy(include4k = !it.include4k) } }
     )
-    SettingsActionRow(
+    SettingsPickerRow(
         title = context.getString(R.string.iptv_thumbs_when_to_make),
         subtitle = context.getString(whenDetailRes(s.whenToMake)),
-        value = context.getString(whenLabelRes(s.whenToMake)),
+        options = SeekThumbSettings.When.entries.map { SettingsPickerOption(it, context.getString(whenLabelRes(it))) },
+        selected = s.whenToMake,
+        onSelect = { v -> update { it.copy(whenToMake = v) } },
         enabled = s.enabled,
-        leadingIcon = Icons.Default.Schedule,
-        onClick = {
-            val all = SeekThumbSettings.When.entries
-            update { it.copy(whenToMake = all[(all.indexOf(it.whenToMake) + 1) % all.size]) }
-        }
+        leadingIcon = Icons.Default.Schedule
     )
-    SettingsActionRow(
+    SettingsPickerRow(
         title = context.getString(R.string.iptv_thumbs_storage_limit),
         subtitle = context.getString(R.string.iptv_thumbs_storage_limit_desc),
-        value = context.getString(R.string.iptv_thumbs_size_mb, s.storageMb.toString()),
+        options = SeekThumbSettings.STORAGE_CHOICES.map { SettingsPickerOption(it, context.getString(R.string.iptv_thumbs_size_mb, it.toString())) },
+        selected = s.storageMb,
+        onSelect = { v -> update { it.copy(storageMb = v) } },
         enabled = s.enabled,
-        leadingIcon = Icons.Default.SdStorage,
-        onClick = {
-            val all = SeekThumbSettings.STORAGE_CHOICES
-            update { it.copy(storageMb = all[(all.indexOf(it.storageMb) + 1) % all.size]) }
-        }
+        leadingIcon = Icons.Default.SdStorage
     )
     SettingsActionRow(
         title = context.getString(R.string.iptv_thumbs_clear),

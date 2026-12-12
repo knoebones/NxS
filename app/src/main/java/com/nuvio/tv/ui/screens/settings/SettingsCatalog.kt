@@ -76,6 +76,11 @@ internal fun visibleSettingsCategories(
         SettingsCategory.PROFILES -> false
         SettingsCategory.WATCH_PARTY -> isWatchPartyAvailable
         SettingsCategory.DEBUG -> isDebugBuild && !isEssentialMode
+        // NxS simple settings: Essential lists only Everyday, Live TV, Add-ons, Trakt, Playback
+        // and Help & about (Everyday's "Show all settings" brings back the rest).
+        SettingsCategory.SEARCH, SettingsCategory.INTEGRATION, SettingsCategory.SHARING,
+        SettingsCategory.ON_DEMAND, SettingsCategory.SPORTS, SettingsCategory.CALENDAR,
+        SettingsCategory.VPN, SettingsCategory.SIDE_MENU, SettingsCategory.APPEARANCE -> !isEssentialMode
         // Essential mode keeps the list short; Advanced (Settings → Home & Trailers) shows these.
         SettingsCategory.REMOTE_BUTTONS,
         SettingsCategory.ADVANCED -> !isEssentialMode

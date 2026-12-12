@@ -82,6 +82,8 @@ object NxsPrefs {
     val trendingSource = StringPref("trending_source", "trakt")
     /** Live TV: the country whose groups the guide lists ("" = the USA, or the biggest; "ALL"). */
     val liveCountry = StringPref("live_country", "")
+    /** Live TV: the countries the playlist's groups are named by (for Settings' Country list). */
+    val liveCountries = StringPref("live_countries", "")
 
     private val all = listOf(liveHideDividers, 
         showContinueWatching, showServices, showTopTen, showPopularMovies, showPopularShows,

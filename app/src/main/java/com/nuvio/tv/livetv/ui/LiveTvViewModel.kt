@@ -357,6 +357,12 @@ class LiveTvViewModel @Inject constructor(
     init {
         // NxS simple guide: OK on what's on now watches it straight away (once, for settings
         // saved before; it can still be changed in Live TV settings).
+        // NxS: remember the playlist's countries, for Settings' Country list.
+        viewModelScope.launch {
+            uiState.map { u -> u.countries.filter { it.first != GroupCountry.OTHER }.joinToString(",") { it.first } }
+                .distinctUntilChanged()
+                .collect { if (it.isNotEmpty()) com.nuvio.tv.nxs.settings.NxsPrefs.liveCountries.set(it) }
+        }
         if (!com.nuvio.tv.nxs.settings.NxsPrefs.migratedOkWatches.value) {
             com.nuvio.tv.nxs.settings.NxsPrefs.migratedOkWatches.set(true)
             viewModelScope.launch { prefs.updateSettings { it.copy(openFullscreenOnSelect = true) } }

@@ -403,21 +403,19 @@ fun CalendarSettingsContent(initialFocusRequester: FocusRequester? = null) {
                         s.calendarHideSpoilers,
                         { update { it.copy(calendarHideSpoilers = !it.calendarHideSpoilers) } }
                     )
-                    SettingsActionRow(
+                    SettingsPickerRow(
                         title = "Opens In",
                         subtitle = "The list by day, a week, or a month at a time",
-                        value = when (s.calendarView) { "MONTH" -> "Month"; "WEEK" -> "Week"; else -> "Agenda" },
-                        onClick = {
-                            update {
-                                it.copy(calendarView = when (it.calendarView) { "MONTH" -> "LIST"; "WEEK" -> "MONTH"; else -> "WEEK" })
-                            }
-                        }
+                        options = listOf(SettingsPickerOption("LIST", "Agenda"), SettingsPickerOption("WEEK", "Week"), SettingsPickerOption("MONTH", "Month")),
+                        selected = s.calendarView.takeIf { it == "WEEK" || it == "MONTH" } ?: "LIST",
+                        onSelect = { v -> update { it.copy(calendarView = v) } }
                     )
-                    SettingsActionRow(
+                    SettingsPickerRow(
                         title = "Picking an Episode in Your Guide",
                         subtitle = "OK on an episode that's in your Live TV guide opens its Live TV options (watch, record, remind) or the show's page",
-                        value = if (s.calendarOkAction == "PAGE") "Show page" else "Live TV options",
-                        onClick = { update { it.copy(calendarOkAction = if (it.calendarOkAction == "PAGE") "LIVE" else "PAGE") } }
+                        options = listOf(SettingsPickerOption("LIVE", "Live TV options"), SettingsPickerOption("PAGE", "Show page")),
+                        selected = if (s.calendarOkAction == "PAGE") "PAGE" else "LIVE",
+                        onSelect = { v -> update { it.copy(calendarOkAction = v) } }
                     )
                     var savedOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                     SettingsActionRow(
@@ -427,14 +425,13 @@ fun CalendarSettingsContent(initialFocusRequester: FocusRequester? = null) {
                         onClick = { savedOpen = true }
                     )
                     if (savedOpen) com.nuvio.tv.livetv.calendar.CalendarSavedChannelsDialog(onDismiss = { savedOpen = false })
-                    SettingsActionRow(
+                    SettingsPickerRow(
                         title = "Your Country",
                         subtitle = "For Airing Today and movie release dates",
-                        value = countries.firstOrNull { it.first == s.calendarCountry }?.second ?: s.calendarCountry,
-                        onClick = {
-                            val i = countries.indexOfFirst { it.first == s.calendarCountry }
-                            update { it.copy(calendarCountry = countries[(i + 1) % countries.size].first) }
-                        }
+                        options = countries.map { SettingsPickerOption(it.first, it.second) },
+                        selected = s.calendarCountry,
+                        onSelect = { v -> update { it.copy(calendarCountry = v) } },
+                        valueText = countries.firstOrNull { it.first == s.calendarCountry }?.second ?: s.calendarCountry
                     )
                     SettingsToggleRow(
                         "Airing Today: Leave Out News and Talk Shows",

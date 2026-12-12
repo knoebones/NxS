@@ -729,13 +729,16 @@ internal fun LiveTvSettingsContent(
                         s.showGroupCounts,
                         { update { it.copy(showGroupCounts = !it.showGroupCounts) } }
                     )
-                    SettingsActionRow(
+                    SettingsPickerRow(
                         title = context.getString(R.string.iptv_settings_group_order),
                         subtitle = context.getString(R.string.iptv_settings_how_the_group_list_is_sorted_your_order),
-                        value = when (s.groupSort) { "playlist" -> context.getString(R.string.iptv_settings_playlist_order); "name" -> context.getString(R.string.iptv_settings_name_a_z); else -> context.getString(R.string.iptv_settings_your_order) },
-                        onClick = {
-                            update { st -> st.copy(groupSort = when (st.groupSort) { "custom" -> "playlist"; "playlist" -> "name"; else -> "custom" }) }
-                        }
+                        options = listOf(
+                            SettingsPickerOption("custom", context.getString(R.string.iptv_settings_your_order)),
+                            SettingsPickerOption("playlist", context.getString(R.string.iptv_settings_playlist_order)),
+                            SettingsPickerOption("name", context.getString(R.string.iptv_settings_name_a_z))
+                        ),
+                        selected = s.groupSort.takeIf { it == "playlist" || it == "name" } ?: "custom",
+                        onSelect = { v -> update { st -> st.copy(groupSort = v) } }
                     )
                     SubHeading(context.getString(R.string.iptv_settings_channels_in_a_group))
                     SettingsToggleRow(
@@ -886,15 +889,16 @@ internal fun LiveTvSettingsContent(
                         s.smallHeader,
                         { update { it.copy(smallHeader = !it.smallHeader) } }
                     )
-                    SettingsActionRow(
+                    SettingsPickerRow(
                         title = context.getString(R.string.iptv_settings_guide_darkness),
                         subtitle = context.getString(R.string.iptv_settings_how_dark_the_info_panel_at_the_top),
-                        value = when (s.guideInfoBackground) { "darker" -> context.getString(R.string.iptv_settings_standard); "solid" -> context.getString(R.string.iptv_settings_darkest); else -> context.getString(R.string.iptv_settings_lightest) },
-                        onClick = {
-                            update {
-                                it.copy(guideInfoBackground = when (it.guideInfoBackground) { "standard" -> "darker"; "darker" -> "solid"; else -> "standard" })
-                            }
-                        }
+                        options = listOf(
+                            SettingsPickerOption("standard", context.getString(R.string.iptv_settings_lightest)),
+                            SettingsPickerOption("darker", context.getString(R.string.iptv_settings_standard)),
+                            SettingsPickerOption("solid", context.getString(R.string.iptv_settings_darkest))
+                        ),
+                        selected = s.guideInfoBackground.takeIf { it == "darker" || it == "solid" } ?: "standard",
+                        onSelect = { v -> update { it.copy(guideInfoBackground = v) } }
                     )
                     SettingsToggleRow(
                         context.getString(R.string.iptv_settings_show_posters),
@@ -1093,11 +1097,17 @@ internal fun LiveTvSettingsContent(
                         { update { it.copy(showFrameRate = !it.showFrameRate) } }
                     )
                     SubHeading(context.getString(R.string.iptv_settings_look))
-                    SettingsActionRow(
+                    SettingsPickerRow(
                         title = context.getString(R.string.iptv_settings_guide_sports_background),
                         subtitle = context.getString(R.string.iptv_settings_the_backdrop_behind_the_tv_guide_and_the),
-                        value = guideBackdropLabel(context, s.guideBackdrop),
-                        onClick = { update { it.copy(guideBackdrop = com.nuvio.tv.livetv.ui.GuideBackdrops.next(it.guideBackdrop)) } }
+                        options = com.nuvio.tv.livetv.ui.GuideBackdrops.all.map { (key, _) ->
+                            // NxS: the standard backdrop is true black.
+                            SettingsPickerOption(key, if (key == "auto") "Black (standard)" else guideBackdropLabel(context, key))
+                        },
+                        selected = com.nuvio.tv.livetv.ui.GuideBackdrops.normalize(s.guideBackdrop).let { k ->
+                            if (com.nuvio.tv.livetv.ui.GuideBackdrops.all.any { it.first == k }) k else "auto"
+                        },
+                        onSelect = { v -> update { it.copy(guideBackdrop = v) } }
                     )
                     SettingsToggleRow(
                         context.getString(R.string.iptv_settings_24_hour_clock),
@@ -1210,15 +1220,16 @@ internal fun LiveTvSettingsContent(
                         value = backupGroupByLabel(s),
                         onClick = { dialog = LiveDialog.BackupOrder }
                     )
-                    SettingsActionRow(
+                    SettingsPickerRow(
                         title = context.getString(R.string.iptv_settings_play_bar_background),
                         subtitle = context.getString(R.string.iptv_settings_how_dark_the_play_bar_is_standard_or),
-                        value = when (s.panelBackground) { "darker" -> context.getString(R.string.iptv_settings_standard); "solid" -> context.getString(R.string.iptv_settings_darkest); else -> context.getString(R.string.iptv_settings_lightest) },
-                        onClick = {
-                            update {
-                                it.copy(panelBackground = when (it.panelBackground) { "standard" -> "darker"; "darker" -> "solid"; else -> "standard" })
-                            }
-                        }
+                        options = listOf(
+                            SettingsPickerOption("standard", context.getString(R.string.iptv_settings_lightest)),
+                            SettingsPickerOption("darker", context.getString(R.string.iptv_settings_standard)),
+                            SettingsPickerOption("solid", context.getString(R.string.iptv_settings_darkest))
+                        ),
+                        selected = s.panelBackground.takeIf { it == "darker" || it == "solid" } ?: "standard",
+                        onSelect = { v -> update { it.copy(panelBackground = v) } }
                     )
                     SettingsActionRow(
                         title = context.getString(R.string.iptv_settings_info_bar_stays_for),
@@ -1348,16 +1359,21 @@ internal fun LiveTvSettingsContent(
                         val onDrive = s.recordingStorage.isNotEmpty()
                         // 10 minutes by default: Fire TV Sticks and similar have little free space.
                         val lengths = if (onDrive) listOf(10, 15, 30, 60, 120, 240) else listOf(10, 15, 30, 60, 120)
+                        var timeshiftPickerOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                         SettingsActionRow(
                             title = context.getString(R.string.iptv_settings_keep_up_to),
                             subtitle = context.getString(R.string.iptv_settings_how_far_back_you_can_go_saved_to),
                             value = context.getString(R.string.iptv_settings_buffer_estimate, context.resources.getQuantityString(R.plurals.iptv_settings_minutes_short, s.timeshiftMinutes, s.timeshiftMinutes), (s.timeshiftMinutes * 35).let { mb -> if (mb >= 1000) context.getString(R.string.iptv_settings_1f_gb, mb / 1024f) else context.getString(R.string.iptv_settings_1_s_mb, mb) }),
-                            onClick = {
-                                update { st ->
-                                    val i = lengths.indexOf(st.timeshiftMinutes)
-                                    st.copy(timeshiftMinutes = lengths[if (i < 0) 1 else (i + 1) % lengths.size])
-                                }
-                            }
+                            onClick = { timeshiftPickerOpen = true }
+                        )
+                        if (timeshiftPickerOpen) SettingsSingleChoiceDialog(
+                            title = context.getString(R.string.iptv_settings_keep_up_to),
+                            options = lengths.map { m ->
+                                SettingsPickerOption(m, context.getString(R.string.iptv_settings_buffer_estimate, context.resources.getQuantityString(R.plurals.iptv_settings_minutes_short, m, m), (m * 35).let { mb -> if (mb >= 1000) context.getString(R.string.iptv_settings_1f_gb, mb / 1024f) else context.getString(R.string.iptv_settings_1_s_mb, mb) }))
+                            },
+                            selectedValue = s.timeshiftMinutes,
+                            onOptionSelected = { v -> timeshiftPickerOpen = false; update { st -> st.copy(timeshiftMinutes = v) } },
+                            onDismiss = { timeshiftPickerOpen = false }
                         )
                     }
                     SettingsToggleRow(
@@ -1374,13 +1390,18 @@ internal fun LiveTvSettingsContent(
                     )
                     SettingsNote(context.getString(R.string.iptv_settings_catch_up_time_shift_is_set_for_each))
                     SubHeading(context.getString(R.string.iptv_settings_connection))
-                    SettingsActionRow(
+                    SettingsPickerRow(
                         title = context.getString(R.string.iptv_settings_buffer_size),
                         subtitle = context.getString(R.string.iptv_settings_larger_rides_out_a_slow_connection_or_provider),
-                        value = when (s.bufferSize) { "none" -> context.getString(R.string.iptv_settings_none); "small" -> context.getString(R.string.iptv_settings_small); "large" -> context.getString(R.string.iptv_settings_large); "xlarge" -> context.getString(R.string.iptv_settings_extra_large_2); else -> context.getString(R.string.iptv_settings_normal) },
-                        onClick = {
-                            update { st -> st.copy(bufferSize = when (st.bufferSize) { "none" -> "small"; "small" -> "normal"; "normal" -> "large"; "large" -> "xlarge"; else -> "none" }) }
-                        }
+                        options = listOf(
+                            SettingsPickerOption("none", context.getString(R.string.iptv_settings_none)),
+                            SettingsPickerOption("small", context.getString(R.string.iptv_settings_small)),
+                            SettingsPickerOption("normal", context.getString(R.string.iptv_settings_normal)),
+                            SettingsPickerOption("large", context.getString(R.string.iptv_settings_large)),
+                            SettingsPickerOption("xlarge", context.getString(R.string.iptv_settings_extra_large_2))
+                        ),
+                        selected = s.bufferSize.takeIf { it in setOf("none", "small", "large", "xlarge") } ?: "normal",
+                        onSelect = { v -> update { st -> st.copy(bufferSize = v) } }
                     )
                     SettingsToggleRow(
                         context.getString(R.string.iptv_settings_adaptive_live_buffer),
