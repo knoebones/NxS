@@ -541,7 +541,9 @@ data class LiveTvSettings(
     val rememberLastGroup: Boolean = true,
     /** Which group Live TV opens on. [rememberLastGroup] is kept equal to [OpenGroup.LAST] for older builds. */
     val openGroup: OpenGroup = OpenGroup.LAST,
-    val openFullscreenOnSelect: Boolean = false,
+    // NxS: OK on what's on now watches it, full screen, in one press (the small window keeps
+    // playing what you were watching).
+    val openFullscreenOnSelect: Boolean = true,
     val infoBannerSeconds: Int = 5,
     val playlistRefreshHours: Int = 24,
     val epgRefreshHours: Int = 12,

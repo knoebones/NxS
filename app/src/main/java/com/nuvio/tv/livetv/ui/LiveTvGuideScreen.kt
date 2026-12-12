@@ -513,6 +513,10 @@ private fun LiveTvGuideScreenBody(
     /** Schedule a Recording (long-press menu): the channel it's for. */
     var manualRecordingFor by remember { mutableStateOf<LiveChannel?>(null) }
     var infoTarget by remember { mutableStateOf<MenuTarget?>(null) }
+    // NxS simple guide: OK on a show that's on later (four big choices).
+    var optionsTarget by remember { mutableStateOf<MenuTarget?>(null) }
+    // NxS simple guide: the categories row above the guide.
+    val categoryFocus = remember { FocusRequester() }
     var stationPicker by remember { mutableStateOf<LiveChannel?>(null) }
     // Program info opened from the hold-OK menu: Back goes back to that menu (on Program info).
     var infoFromMenu by remember { mutableStateOf(false) }
@@ -1095,6 +1099,9 @@ private fun LiveTvGuideScreenBody(
                 CatchupUrlBuilder.isAvailable(ch.catchup, block.startMs, now) -> {
                 if (viewModel.playCatchup(ch, EpgProgram(startMs = block.startMs, stopMs = block.stopMs, title = ch.name))) goFullscreen()
             }
+            // NxS: a show that's on later: Remind / Record / Watch the channel / My Channels.
+            block.startMs > now && block.program != null && block.program.channelNameSchedule == null ->
+                optionsTarget = MenuTarget(ch, block)
             else -> { infoFromMenu = false; infoTarget = MenuTarget(ch, block) }
         }
     }
@@ -1234,7 +1241,7 @@ private fun LiveTvGuideScreenBody(
         enabled = !fullscreen && !fullscreenComing && gridFocused && !groupsOpen &&
             !visibilityMode && !reorderActive && !groupReorderMode && !favoritesMode && !copyPickMode &&
             !copyTargetPicker && copyPickerFor == null && pinGroup == null && menuTarget == null &&
-            !guideGearOpen && manualRecordingFor == null && infoTarget == null && stationPicker == null && !searchOpen && !countryPickerOpen &&
+            !guideGearOpen && manualRecordingFor == null && infoTarget == null && optionsTarget == null && stationPicker == null && !searchOpen && !countryPickerOpen &&
             textPrompt == null && groupMenu == null && playlistMenu == null && !epgListsOpen
     ) { action ->
         lastKeyAt = System.currentTimeMillis()
@@ -1547,6 +1554,36 @@ private fun LiveTvGuideScreenBody(
                 ) }
                 RowPart { // Its own part of the guide screen (see [BoxPart]).
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    // ---------------------------------------------------------------- categories (NxS)
+                    if (ui.hasSources && !visibilityMode && !reorderActive && !favoritesMode && !copyPickMode &&
+                        groupVisibilityList == null && !groupReorderMode) {
+                        NxsGuideCategoryBar(
+                            groups = ui.groups,
+                            selectedId = ui.selectedGroupId,
+                            focusRequester = categoryFocus,
+                            upRequester = guideGearFocus,
+                            onPick = { g, fromOk ->
+                                if (g.locked) {
+                                    pinGroup = g
+                                    pinWrong = false
+                                } else {
+                                    if (g.id != ui.selectedGroupId) {
+                                        viewModel.selectGroup(g.id)
+                                        row = 0
+                                    }
+                                    resetToNow()
+                                    if (fromOk) scope.launch { delay(60); runCatching { gridFocus.requestFocus() } }
+                                }
+                            },
+                            onSearch = { searchOpen = true },
+                            onMore = {
+                                groupsOpen = true
+                                scope.launch { delay(250); runCatching { groupsFocus.requestFocus() } }
+                            },
+                            onDown = { runCatching { gridFocus.requestFocus() } },
+                            modifier = Modifier.padding(end = 56.dp, bottom = 4.dp)
+                        )
+                    }
                     // ---------------------------------------------------------------- time ruler
                     val dayLabels = rememberGuideDayLabels()
                     val channelColWidth = channelColumnWidth(settings)
@@ -1854,7 +1891,13 @@ private fun LiveTvGuideScreenBody(
                                 when {
                                     event.key == Key.DirectionUp -> {
                                         // Up from the first channel reaches the ⚙ in the top bar.
-                                        if (upTopPending) {
+                                        val toCategories = row == 0 && ui.hasSources && !visibilityMode && !reorderActive &&
+                                            !favoritesMode && !copyPickMode && groupVisibilityList == null && !groupReorderMode
+                                        if (toCategories) {
+                                            // NxS: Up from the top channel goes to the categories row
+                                            // (no wrapping round to the bottom of the list).
+                                            runCatching { categoryFocus.requestFocus() }
+                                        } else if (upTopPending) {
                                             // Held at the top: wait for the long press (or the release).
                                         } else if (row == 0 && channels.size == 1 && !visibilityMode) {
                                             // Only one channel (a short Favorites or Recent list): there is
@@ -2026,6 +2069,8 @@ private fun LiveTvGuideScreenBody(
                 }
             }
             }
+            // NxS simple guide: what the buttons do, always at the bottom.
+            if (ui.hasSources && channels.isNotEmpty()) NxsGuideHintBar()
         }
         }
 
@@ -2545,6 +2590,32 @@ private fun LiveTvGuideScreenBody(
                 onSettings = { guideGearOpen = false; onOpenSettings() },
                 onDismiss = { guideGearOpen = false; scope.launch { delay(60); runCatching { gridFocus.requestFocus() } } }
             )
+        }
+        optionsTarget?.let { target ->
+            val p = target.block?.program ?: return@let
+            run {
+                val mins = ((p.startMs - now) / 60_000L).coerceAtLeast(0)
+                val inText = when {
+                    mins < 1 -> "starting now"
+                    mins < 60 -> "in $mins min"
+                    else -> "in ${mins / 60} hr ${mins % 60} min"
+                }
+                val length = ((p.stopMs - p.startMs) / 60_000L).let { if (it >= 60) "${it / 60} hr${if (it % 60 > 0) " ${it % 60} min" else ""}" else "$it min" }
+                NxsShowOptionsDialog(
+                    kicker = "LATER · CHANNEL ${target.channel.number} · ${guideChannelName(target.channel).uppercase()}",
+                    title = p.titleForGuide(false),
+                    whenText = "Starts at ${formatClock(p.startMs, settings.use24HourClock)} · $inText · $length",
+                    reminderSet = user.reminders.any { it.channelKey == com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(target.channel.key) && it.startMs == p.startMs },
+                    recordLabel = recordLabel(target.channel, p),
+                    channelNumber = target.channel.number.toString(),
+                    isFavorite = target.channel.key in user.favorites,
+                    onDismiss = { optionsTarget = null },
+                    onRemind = { viewModel.toggleReminder(target.channel, p); optionsTarget = null },
+                    onRecord = if (recordLabel(target.channel, p) == null) null else ({ optionsTarget = null; doRecord(target.channel, p) }),
+                    onWatchNow = { optionsTarget = null; playChannel(target.channel) },
+                    onFavorite = { viewModel.toggleFavorite(target.channel); optionsTarget = null }
+                )
+            }
         }
         infoTarget?.let { target ->
             ProgramInfoDialog(

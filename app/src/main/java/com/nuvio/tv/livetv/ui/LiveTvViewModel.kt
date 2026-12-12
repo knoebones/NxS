@@ -330,11 +330,11 @@ class LiveTvViewModel @Inject constructor(
             Triple(a, if (held != null) b.copy(recent = held) else b, c)
         },
         session.currentGroupId,
-        combine(searchQuery, com.nuvio.tv.nxs.settings.NxsPrefs.liveCountry.flow) { q, c -> q to c },
+        combine(searchQuery, com.nuvio.tv.nxs.settings.NxsPrefs.liveCountry.flow, com.nuvio.tv.nxs.settings.NxsPrefs.liveHideDividers.flow) { q, c, d -> Triple(q, c, d) },
         combine(hasSources, com.nuvio.tv.livetv.parental.ParentalControls.unlocked) { h, _ -> h },
         stationIndex
-    ) { (channels, user, s), groupIdRaw, (query, country), hasSrc, stations ->
-        buildUi(channels, user, s, groupIdRaw, query, hasSrc, stations = stations.takeIf { s.groupDuplicateChannels }, country = country)
+    ) { (channels, user, s), groupIdRaw, (query, country, hideDividers), hasSrc, stations ->
+        buildUi(channels, user, s, groupIdRaw, query, hasSrc, stations = stations.takeIf { s.groupDuplicateChannels }, country = country, hideDividers = hideDividers)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, LiveTvUiState())
 
     /** Channels by backup name (see [backupName]), worked out once for the whole app; null until then. */
@@ -355,6 +355,12 @@ class LiveTvViewModel @Inject constructor(
     }
 
     init {
+        // NxS simple guide: OK on what's on now watches it straight away (once, for settings
+        // saved before; it can still be changed in Live TV settings).
+        if (!com.nuvio.tv.nxs.settings.NxsPrefs.migratedOkWatches.value) {
+            com.nuvio.tv.nxs.settings.NxsPrefs.migratedOkWatches.set(true)
+            viewModelScope.launch { prefs.updateSettings { it.copy(openFullscreenOnSelect = true) } }
+        }
         // Gone to another group: Recently Watched shows its real order next time.
         viewModelScope.launch {
             session.currentGroupId.collect { if (it != ChannelGroup.RECENT) session.heldRecent.value = null }
@@ -2188,7 +2194,9 @@ internal fun buildUi(
      * NxS, the guide only: list one country's groups (the saved choice; "" = the default one).
      * Null: every group (home rows and everything else).
      */
-    country: String? = null
+    country: String? = null,
+    /** NxS, the guide only: leave out divider channels ("##### AT&T #####"). */
+    hideDividers: Boolean = false
 ): LiveTvUiState {
     val visibility = liveTvChannelVisibility(channels, user, s)
     val notHidden = visibility.notHidden
@@ -2383,7 +2391,9 @@ internal fun buildUi(
         else -> ordered(groupId, groupChannels(groupId)).distinctBy { it.key }
     }
     val selectedRows = stations?.rows(rawList)
-    val guideList = selectedRows?.channels ?: rawList
+    val guideList = (selectedRows?.channels ?: rawList).let { l ->
+        if (hideDividers && groupId != ChannelGroup.SEARCH) l.filterNot { isDividerChannel(it.name) } else l
+    }
     val allRows = if (rawList === sortedVisible) selectedRows else stations?.rows(sortedVisible)
     // TiviMate's number override: 1, 2, 3… in the order the group shows them.
     val list = if (s.sequentialNumbers && groupId != ChannelGroup.SEARCH) {
@@ -2416,4 +2426,14 @@ internal fun channelInGroup(channel: LiveChannel, groupId: String, user: LiveUse
         } == true
     else -> channel.groupId == groupId || channel.key in user.channelCopies[groupId].orEmpty() ||
         ChannelPlacement.keyFor(channel.key, groupId) in user.channelCopies[groupId].orEmpty()
+}
+
+/**
+ * NxS: a provider's divider "channel" ("##### AT&T RAW 60fps #####", "--- SPORTS ---"): a heading
+ * in their list, with nothing on it.
+ */
+internal fun isDividerChannel(name: String): Boolean {
+    val t = name.trim()
+    return t.startsWith("##") || t.startsWith("---") || t.startsWith("===") || t.startsWith("***") ||
+        t.startsWith("▬") || t.startsWith("━") || t.startsWith("|||")
 }

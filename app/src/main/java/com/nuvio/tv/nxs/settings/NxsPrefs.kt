@@ -68,6 +68,10 @@ object NxsPrefs {
     /** Comma-separated service keys left out of the Home row. */
     val hiddenServices = StringPref("hidden_services", "")
     val useInstalledBanners = BoolPref("installed_banners", true)
+    /** Live TV: leave out providers' "##### AT&T #####"-style divider channels (nothing on them). */
+    val liveHideDividers = BoolPref("live_hide_dividers", true)
+    /** One-time: the simple guide's "OK watches" applied to existing Live TV settings. */
+    val migratedOkWatches = BoolPref("mig_ok_watches", false)
     /** Two-letter country for what's streaming where; blank = the TV's own country. */
     val region = StringPref("region", "")
     /**
@@ -79,7 +83,7 @@ object NxsPrefs {
     /** Live TV: the country whose groups the guide lists ("" = the USA, or the biggest; "ALL"). */
     val liveCountry = StringPref("live_country", "")
 
-    private val all = listOf(
+    private val all = listOf(liveHideDividers, 
         showContinueWatching, showServices, showTopTen, showPopularMovies, showPopularShows,
         trailersOn, trailerSound, heroFollowsFocus, startOnPlay, detailsTrailerAuto,
         serviceBadges, cardTags, titledArtwork, useInstalledBanners
