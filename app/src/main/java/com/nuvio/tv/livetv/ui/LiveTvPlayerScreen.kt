@@ -173,6 +173,9 @@ fun LiveTvPlayerScreen(
         })
     }
     var dialog by remember { mutableStateOf(PlayerDialog.NONE) }
+    // NxS: the TiviMate-style channel list (OK while watching) and the new guide being on.
+    var nxsList by remember { mutableStateOf(false) }
+    val nxsOn by com.nuvio.tv.nxs.settings.NxsPrefs.nxsGuide.flow.collectAsStateWithLifecycle()
     // The backup copy whose long-press menu is open, the copy the bar's list reopens on, and a
     // tick that rebuilds the backups list after that menu (a rename, a new number).
     var backupMenuFor by remember { mutableStateOf<LiveChannel?>(null) }
@@ -824,6 +827,16 @@ fun LiveTvPlayerScreen(
 
     BackHandler(enabled = listVisible) { channelOverlay = ChannelOverlay.NONE }
 
+    // NxS: holding OK while watching brings up the controls (play bar, start over, record,
+    // subtitles, more…); a plain OK is the channel list.
+    fun holdOk() {
+        if (nxsOn && current != null && !playingRecording) {
+            panelFull = true
+            controlFocus = PanelControl.PLAY
+            showBanner()
+        } else openGear()
+    }
+
     CompositionLocalProvider {
     Box(
         modifier = Modifier
@@ -831,7 +844,7 @@ fun LiveTvPlayerScreen(
             .background(if (embedded) Color.Transparent else Color.Black)
             .focusRequester(rootFocus)
             .onPreviewKeyEvent { e ->
-                if (sportsGamesOpen || gamePanelOpen || overlayOpen || dialog != PlayerDialog.NONE) return@onPreviewKeyEvent false
+                if (sportsGamesOpen || gamePanelOpen || overlayOpen || nxsList || dialog != PlayerDialog.NONE) return@onPreviewKeyEvent false
                 val isOk = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
                 // ---- "Up next" at the end of a recording: OK plays it now, Back goes back.
                 if (upNext != null) {
@@ -1111,12 +1124,12 @@ fun LiveTvPlayerScreen(
                             okHoldJob?.cancel()
                             okHoldJob = scope.launch {
                                 delay(LONG_PRESS_MS)
-                                if (!longPressFired) { longPressFired = true; openGear() }
+                                if (!longPressFired) { longPressFired = true; holdOk() }
                             }
                         } else if (!longPressFired) {
                             okHoldJob?.cancel()
                             longPressFired = true
-                            openGear()
+                            holdOk()
                         }
                         return@onPreviewKeyEvent true
                     }
@@ -1126,9 +1139,11 @@ fun LiveTvPlayerScreen(
                         if (longPressFired || e.nativeKeyEvent.isCanceled) {
                             longPressFired = false
                         } else if (heldMs >= LONG_PRESS_MS) {
-                            openGear()
+                            holdOk()
                         } else when {
                             playback.error != null && (playback.reconnectAttempt > 8 || playingRecording) -> viewModel.playback.retry()
+                            // NxS: OK opens the channel list (TiviMate style), unless the play bar is up.
+                            nxsOn && current != null && !playingRecording && !panelFull -> { nxsList = true; bannerVisible = false }
                             RemoteHostDefaults.liveOkAction(settings, recentChannelsAvailable()) == RemoteAction.OPEN_RECENT_CHANNELS ->
                                 openRecentChannels()
                             // OK: the full panel (timeline, buttons, options), on Play/Pause.
@@ -1250,6 +1265,31 @@ fun LiveTvPlayerScreen(
             aspectMode = aspectModeOf(settings.aspectMode),
             pictureShape = pictureShape
         )
+
+        // NxS: the channel list (OK while watching), TiviMate style.
+        if (nxsList) {
+            fun closeList() {
+                nxsList = false
+                scope.launch { kotlinx.coroutines.delay(30); runCatching { rootFocus.requestFocus() } }
+            }
+            NxsWatchList(
+                channels = ui.channels,
+                programsFor = { ch -> programs[ch.key].orEmpty() },
+                channelName = { it.name },
+                now = now,
+                playingKey = ui.rowKey(playback.channelKey),
+                groups = ui.groups,
+                selectedGroupId = ui.selectedGroupId,
+                countryLabel = null,
+                showNumbers = settings.showChannelNumbers,
+                use24h = settings.use24HourClock,
+                onSwitch = { ch -> viewModel.preview(ch) },
+                onPickGroup = { g -> if (!g.locked) viewModel.selectGroup(g.id) },
+                onCountry = {},
+                onSearch = { closeList() },
+                onClose = { closeList() }
+            )
+        }
 
         // Status in the middle of the screen. "Loading…" only for channels that are actually
         // slow to start (not the moment every channel change takes).

@@ -527,7 +527,7 @@ private fun groupLabel(g: ChannelGroup): String = when (g.id) {
  * ▲▼ groups · OK open · ▶ or Back close · hold OK: hide, lock, rename.
  */
 @Composable
-private fun NxsGroupsPanel(
+internal fun NxsGroupsPanel(
     groups: List<ChannelGroup>,
     selectedId: String?,
     countryLabel: String?,
@@ -767,5 +767,211 @@ private fun dayLabel(t: Long, now: Long): String {
         today.plusDays(1) -> "Tomorrow"
         today.minusDays(1) -> "Yesterday"
         else -> d.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d"))
+    }
+}
+
+/**
+ * NxS, while watching: the channel list (like TiviMate). OK opens it over the left of the picture,
+ * on the channel you're watching. ▲▼ channels (held: fast) · OK switches to it (OK on the one
+ * you're watching closes the list) · ◀ the Groups panel · ▶ or Back closes. It closes by itself
+ * after a while without a press.
+ */
+@Composable
+internal fun NxsWatchList(
+    channels: List<LiveChannel>,
+    programsFor: (LiveChannel) -> List<EpgProgram>,
+    channelName: (LiveChannel) -> String,
+    now: Long,
+    playingKey: String?,
+    groups: List<ChannelGroup>,
+    selectedGroupId: String?,
+    countryLabel: String?,
+    showNumbers: Boolean,
+    use24h: Boolean,
+    onSwitch: (LiveChannel) -> Unit,
+    onPickGroup: (ChannelGroup) -> Unit,
+    onCountry: () -> Unit,
+    onSearch: () -> Unit,
+    onClose: () -> Unit
+) {
+    val listFocus = remember { FocusRequester() }
+    var index by remember { mutableStateOf(channels.indexOfFirst { it.key == playingKey }.coerceAtLeast(0)) }
+    var groupsMode by remember { mutableStateOf(false) }
+    var lastPress by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (index - 3).coerceAtLeast(0))
+    val density = LocalDensity.current
+    // A new group: start at its top (or on the channel you're watching, if it's in there).
+    LaunchedEffect(channels) {
+        index = channels.indexOfFirst { it.key == playingKey }.coerceAtLeast(0).coerceAtMost((channels.size - 1).coerceAtLeast(0))
+        runCatching { listState.scrollToItem((index - 3).coerceAtLeast(0)) }
+    }
+    LaunchedEffect(groupsMode) {
+        if (!groupsMode) {
+            repeat(6) { delay(30); if (runCatching { listFocus.requestFocus() }.isSuccess) return@LaunchedEffect }
+        }
+    }
+    // Closes by itself after 12 seconds without a press.
+    LaunchedEffect(lastPress) {
+        delay(12_000)
+        onClose()
+    }
+    LaunchedEffect(index) {
+        val info = listState.layoutInfo.visibleItemsInfo
+        if (info.isEmpty()) return@LaunchedEffect
+        val first = listState.firstVisibleItemIndex
+        val last = info.last().index
+        val target = when {
+            index < first + 1 -> (index - 1).coerceAtLeast(0)
+            index > last - 1 -> (first + (index - (last - 1))).coerceAtLeast(0)
+            else -> return@LaunchedEffect
+        }
+        if (kotlin.math.abs(target - first) == 1 && listState.firstVisibleItemScrollOffset == 0) {
+            val px = with(density) { 66.dp.toPx() }
+            runCatching { listState.animateScrollBy((target - first) * px, tween(110)) }
+        } else runCatching { listState.scrollToItem(target) }
+    }
+    val focusedChannel = channels.getOrNull(index)
+    val groupName = groups.firstOrNull { it.id == selectedGroupId }?.let { groupLabel(it) } ?: ""
+
+    Box(Modifier.fillMaxSize()) {
+        // Darkens the left of the picture behind the list.
+        Box(
+            Modifier.fillMaxHeight().width(if (groupsMode) 820.dp else 520.dp).background(
+                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = 0.92f), 0.72f to Color.Black.copy(alpha = 0.88f), 1f to Color.Transparent
+                )
+            )
+        )
+        if (groupsMode) {
+            NxsGroupsPanel(
+                groups = groups,
+                selectedId = selectedGroupId,
+                countryLabel = countryLabel,
+                onSearch = { groupsMode = false; onSearch() },
+                onCountry = onCountry,
+                onPick = { g -> onPickGroup(g); groupsMode = false; lastPress = System.currentTimeMillis() },
+                onMenu = { },
+                onClose = { groupsMode = false; lastPress = System.currentTimeMillis() }
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .padding(start = 36.dp, top = 28.dp, bottom = 28.dp)
+                    .width(440.dp)
+                    .fillMaxHeight()
+                    .focusRequester(listFocus)
+                    .onPreviewKeyEvent { e ->
+                        if (e.type == KeyEventType.KeyDown) lastPress = System.currentTimeMillis()
+                        val isOk = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                        if (isOk) {
+                            if (e.type == KeyEventType.KeyUp) {
+                                val ch = channels.getOrNull(index)
+                                if (ch == null || ch.key == playingKey) onClose() else onSwitch(ch)
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        if (e.type == KeyEventType.KeyUp && (e.key == Key.Back || e.key == Key.DirectionLeft || e.key == Key.DirectionRight)) return@onPreviewKeyEvent true
+                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (e.key) {
+                            Key.DirectionUp -> { if (index > 0) index-- ; true }
+                            Key.DirectionDown -> { if (index < channels.lastIndex) index++ ; true }
+                            Key.ChannelUp, Key.PageUp -> { index = (index - 7).coerceAtLeast(0); true }
+                            Key.ChannelDown, Key.PageDown -> { index = (index + 7).coerceAtMost(channels.lastIndex.coerceAtLeast(0)); true }
+                            Key.DirectionLeft -> { groupsMode = true; true }
+                            Key.DirectionRight, Key.Back -> { onClose(); true }
+                            else -> true
+                        }
+                    }
+                    .focusable()
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LiveText(groupName, size = 22.sp, weight = FontWeight.ExtraBold, color = Color.White, modifier = Modifier.weight(1f))
+                    LiveText("◀ Groups", size = 14.sp, color = Color(0xFF8E8E93))
+                }
+                Spacer(Modifier.height(10.dp))
+                LazyColumn(state = listState, modifier = Modifier.weight(1f), userScrollEnabled = false) {
+                    itemsIndexed(channels, key = { _, c -> c.key }) { i, ch ->
+                        val sel = i == index
+                        val watching = ch.key == playingKey
+                        val nowShow = programsFor(ch).firstOrNull { now >= it.startMs && now < it.stopMs }
+                        val bg by animateColorAsState(
+                            when {
+                                sel -> Color(0xFFF5F5F7)
+                                watching -> Color.White.copy(alpha = 0.10f)
+                                else -> Color.Transparent
+                            }, tween(100), label = "watchRow"
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(66.dp)
+                                .padding(vertical = 3.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(bg)
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (showNumbers) LiveText(ch.number.toString(), modifier = Modifier.width(52.dp), size = 15.sp, weight = FontWeight.Bold, color = if (sel) Color(0xFF3A3A3C) else Color(0xFF8E8E93))
+                            Box(Modifier.size(width = 44.dp, height = 30.dp), contentAlignment = Alignment.Center) {
+                                ChannelLogo(ch.logo, size = 30.dp, backup = ch.logoBackup)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                LiveText(
+                                    nowShow?.title?.ifBlank { null } ?: channelName(ch),
+                                    size = 16.sp, weight = FontWeight.Bold,
+                                    color = if (sel) Color.Black else Color.White, marquee = sel
+                                )
+                                LiveText(
+                                    channelName(ch) + if (watching) " · watching" else "",
+                                    size = 12.5.sp, color = if (sel) Color(0xFF3A3A3C) else Color(0xFF8E8E93)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            // What's on the channel you're on, with what's next.
+            focusedChannel?.let { ch ->
+                val list = programsFor(ch).sortedBy { it.startMs }
+                val on = list.firstOrNull { now >= it.startMs && now < it.stopMs }
+                val next = list.firstOrNull { it.startMs >= (on?.stopMs ?: now) }
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 48.dp, bottom = 40.dp)
+                        .width(700.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFF141416).copy(alpha = 0.9f))
+                        .padding(horizontal = 26.dp, vertical = 20.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LiveText(
+                            (if (showNumbers) "${ch.number} · " else "") + channelName(ch).uppercase(),
+                            size = 13.sp, weight = FontWeight.Bold, color = Color(0xFF8E8E93), modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (on != null) { Spacer(Modifier.width(8.dp)); LiveText("● LIVE", size = 13.sp, weight = FontWeight.ExtraBold, color = Color(0xFFFF453A)) }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    LiveText(on?.title?.ifBlank { null } ?: channelName(ch), size = 26.sp, weight = FontWeight.ExtraBold, color = Color.White)
+                    Spacer(Modifier.height(4.dp))
+                    LiveText(
+                        buildString {
+                            if (on != null) {
+                                append(formatRange(on.startMs, on.stopMs, use24h))
+                                append(" · ${minutesText(on.stopMs - now)} left")
+                            } else append("No guide information")
+                            if (next != null) append(" · Next: ${next.title}")
+                        },
+                        size = 15.sp, color = Color(0xFFAEAEB2)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    LiveText(
+                        if (ch.key == playingKey) "OK closes this list" else "OK switches to this channel",
+                        size = 13.sp, color = Color(0xFF8E8E93)
+                    )
+                }
+            }
+        }
     }
 }
