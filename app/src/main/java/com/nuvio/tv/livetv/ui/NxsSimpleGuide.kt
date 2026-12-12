@@ -167,28 +167,34 @@ internal fun NxsGuideCategoryBar(
     }
 }
 
-/** NxS simple guide: what the buttons do, always at the bottom. */
+/**
+ * NxS guide: what the buttons do, at the bottom. Small and quiet (no bar behind it): the keys in
+ * thin outlined capsules, the words in soft grey.
+ */
 @Composable
-internal fun NxsGuideHintBar(modifier: Modifier = Modifier) {
+internal fun NxsGuideHintBar(
+    modifier: Modifier = Modifier,
+    items: List<Pair<String, String>> = listOf(
+        "OK" to "Watch", "◀" to "Groups", "▶" to "Later", "Hold OK" to "Options", "0–9" to "Channel"
+    )
+) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .background(Color(0xFF0E0F13))
-            .padding(horizontal = 56.dp),
+            .height(30.dp)
+            .padding(start = 50.dp, end = 50.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(28.dp)
+        horizontalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        listOf(
-            "OK" to "Watch", "▲" to "Categories", "◀ ▶" to "Earlier / later",
-            "0–9" to "Channel number", "🎤" to "Say a channel", "BACK" to "Back to now"
-        ).forEach { (k, v) ->
+        items.forEach { (k, v) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF2E3035)).padding(horizontal = 9.dp, vertical = 3.dp)
-                ) { LiveText(k, color = Color.White, size = 14.sp, weight = FontWeight.Bold) }
-                Spacer(Modifier.width(8.dp))
-                LiveText(v, color = Color(0xFFC9CCD2), size = 15.sp)
+                    Modifier
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(5.dp))
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                ) { LiveText(k, color = Color(0xFFAEAEB2), size = 11.sp, weight = FontWeight.SemiBold) }
+                Spacer(Modifier.width(6.dp))
+                LiveText(v, color = Color(0xFF8E8E93), size = 12.sp)
             }
         }
     }
