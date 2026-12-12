@@ -1,15 +1,26 @@
 package com.nuvio.tv.livetv.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,11 +40,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
@@ -45,6 +58,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -53,23 +67,26 @@ import com.nuvio.tv.livetv.data.CatchupUrlBuilder
 import com.nuvio.tv.livetv.model.ChannelGroup
 import com.nuvio.tv.livetv.model.EpgProgram
 import com.nuvio.tv.livetv.model.LiveChannel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val SLOT_MS = 30 * 60_000L
-private const val SPAN_MS = 3 * SLOT_MS
-private val ROW_H = 66.dp
-private val CHANNEL_W = 300.dp
+private const val SPAN_MS = 2 * SLOT_MS // one hour across: wide cards for long IPTV titles
+private val ROW_H = 57.dp
+private val CHANNEL_W = 312.dp
+private val SIDE = 48.dp
 
 private fun floorSlot(ms: Long): Long = ms - Math.floorMod(ms, SLOT_MS)
 
 /** One piece of a channel's row in the window: a listed show, or a stretch with nothing listed. */
 private data class Seg(val start: Long, val stop: Long, val program: EpgProgram?)
 
-/** The shows (and gaps) of [programs] across [from]..[to], in order, with no holes. */
+/** The shows (and gaps) of [programs] (sorted) across [from]..[to], in order, with no holes. */
 private fun segments(programs: List<EpgProgram>, from: Long, to: Long): List<Seg> {
     val out = ArrayList<Seg>()
     var t = from
-    for (p in programs.sortedBy { it.startMs }) {
-        if (p.stopMs <= t || p.stopMs <= from) continue
+    for (p in programs) {
+        if (p.stopMs <= t) continue
         if (p.startMs >= to) break
         if (p.startMs > t) out += Seg(t, p.startMs, null)
         out += Seg(maxOf(p.startMs, t), p.stopMs, p)
@@ -83,7 +100,6 @@ private fun segments(programs: List<EpgProgram>, from: Long, to: Long): List<Seg
 /** The show (or unlisted half hour) at [time] on a channel. */
 private fun blockAt(programs: List<EpgProgram>, time: Long): Seg {
     programs.firstOrNull { time >= it.startMs && time < it.stopMs }?.let { return Seg(it.startMs, it.stopMs, it) }
-    // Nothing listed: the half hour around it, trimmed to the shows either side.
     var start = floorSlot(time)
     var stop = start + SLOT_MS
     programs.forEach { p ->
@@ -94,14 +110,16 @@ private fun blockAt(programs: List<EpgProgram>, time: Long): Seg {
 }
 
 /**
- * NxS: the TV guide, built new, laid out like a cable box's guide. At the top, what you're on
- * (big title, times, how long is left) with the picture you're watching beside it; below, the
- * categories; then the grid: channel number, logo and name, and an hour and a half of shows.
+ * NxS Live TV guide ("Option A"): built like TiviMate, dressed like a cable box.
  *
- * Up / Down: channels. Left / Right: earlier / later shows. OK: what's on now plays full screen;
- * a later show offers Remind / Record / Watch the channel / My Channels; an earlier one plays
- * from catch-up when the channel has it. Hold OK (or Menu): the channel's options. Back: back to
- * now; Back again leaves. Number keys: jump to a channel.
+ * Top: the show you're on (channel, LIVE, times, title, a line of story, progress) and the channel
+ * you're watching, small, in the corner. Then the group you're in with Groups / Search and the
+ * tools, the hour across, and big rows: number, logo and name, and the shows as wide cards.
+ *
+ * ▲▼ channels (held: fast; CH+/− a page) · ▶ later · ◀ earlier, and from what's on now the
+ * Groups panel · OK: watch / a later show's choices / catch-up · hold OK: the channel's options ·
+ * Back: back to now, then leave · 0–9: a channel number · Search: search channels.
+ * (◀ goes into earlier shows only on channels with catch-up; elsewhere it opens Groups.)
  */
 @Composable
 internal fun NxsGuide(
@@ -113,9 +131,10 @@ internal fun NxsGuide(
     onRow: (Int) -> Unit,
     groups: List<ChannelGroup>,
     selectedGroupId: String?,
+    countryLabel: String?,
     favorites: Set<String>,
     playingKey: String?,
-    playingName: String?,
+    playingLabel: String?,
     buffering: Boolean,
     playbackError: String?,
     use24h: Boolean,
@@ -123,7 +142,6 @@ internal fun NxsGuide(
     emptyTitle: String?,
     emptyBody: String?,
     gridFocus: FocusRequester,
-    categoryFocus: FocusRequester,
     gearFocus: FocusRequester,
     onPreviewBounds: (Rect?) -> Unit,
     onWatch: (LiveChannel) -> Unit,
@@ -131,50 +149,65 @@ internal fun NxsGuide(
     onEarlier: (LiveChannel, EpgProgram) -> Unit,
     onMenu: (LiveChannel, EpgProgram?) -> Unit,
     onDigit: (Int) -> Unit,
-    onPickGroup: (ChannelGroup, Boolean) -> Unit,
+    onPickGroup: (ChannelGroup) -> Unit,
+    onGroupMenu: (ChannelGroup) -> Unit,
     onSearch: () -> Unit,
-    onMoreGroups: () -> Unit,
+    onCountry: () -> Unit,
     onGear: () -> Unit,
     onRecordings: () -> Unit,
     onMultiview: () -> Unit,
-    onLastChannel: () -> Unit
+    onLastChannel: () -> Unit,
+    groupsOpen: Boolean,
+    onGroupsOpen: (Boolean) -> Unit
 ) {
     var windowStart by remember { mutableLongStateOf(floorSlot(now)) }
     var focusTime by remember { mutableLongStateOf(now) }
     var gridFocused by remember { mutableStateOf(false) }
     var okDownAt by remember { mutableLongStateOf(0L) }
+    var okHandled by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val safeRow = row.coerceIn(0, (channels.size - 1).coerceAtLeast(0))
     val channel = channels.getOrNull(safeRow)
-    val programs = channel?.let(programsFor).orEmpty()
-    // The show the cursor is on (or, with the cursor elsewhere, what's on now on that channel).
+    val rawPrograms = channel?.let(programsFor).orEmpty()
+    val programs = remember(rawPrograms) { rawPrograms.sortedBy { it.startMs } }
+    // The show under the cursor (with the cursor elsewhere: what's on now on that channel).
     val focus = blockAt(programs, if (gridFocused) focusTime.coerceAtLeast(windowStart) else now)
+    val groupName = groups.firstOrNull { it.id == selectedGroupId }?.let { groupLabel(it) } ?: ""
 
-    // Keeps the time and the window following "now" while you haven't moved off it.
+    // While you haven't moved off "now", the cursor and the window follow the clock.
     LaunchedEffect(now) {
-        if (focusTime < now && blockAt(programs, focusTime).stop <= now && focusTime >= floorSlot(now) - SLOT_MS) {
-            focusTime = now
-        }
-        if (windowStart < floorSlot(now) && focusTime >= now) windowStart = floorSlot(now)
+        val atNow = focusTime <= now + 60_000L
+        if (atNow) focusTime = now
+        if (atNow && windowStart != floorSlot(now)) windowStart = floorSlot(now)
     }
-    // The selected channel stays on screen (a couple of rows of room above it).
+    // The selected channel stays on screen with a row of room above and below: one step glides,
+    // a jump (held key, a page, a number) goes straight there.
     LaunchedEffect(safeRow, channels.size) {
-        val visible = listState.layoutInfo.visibleItemsInfo
-        val first = visible.firstOrNull()?.index ?: 0
-        val last = visible.lastOrNull()?.index ?: 0
-        if (visible.isEmpty() || safeRow < first || safeRow > last - 1) {
-            runCatching { listState.scrollToItem((safeRow - 1).coerceAtLeast(0)) }
+        val layout = listState.layoutInfo
+        val info = layout.visibleItemsInfo
+        if (info.isEmpty()) { runCatching { listState.scrollToItem((safeRow - 1).coerceAtLeast(0)) }; return@LaunchedEffect }
+        val first = listState.firstVisibleItemIndex
+        val fully = info.count { it.offset >= 0 && it.offset + it.size <= layout.viewportEndOffset }.coerceAtLeast(3)
+        val last = first + fully - 1
+        val target = when {
+            safeRow < first + 1 -> (safeRow - 1).coerceAtLeast(0)
+            safeRow > last - 1 -> (safeRow - fully + 2).coerceAtLeast(0)
+            else -> return@LaunchedEffect
+        }
+        val rowPx = with(density) { ROW_H.toPx() }
+        if (kotlin.math.abs(target - first) == 1 && listState.firstVisibleItemScrollOffset == 0) {
+            runCatching { listState.animateScrollBy((target - first) * rowPx, tween(110)) }
+        } else {
+            runCatching { listState.scrollToItem(target) }
         }
     }
 
-    fun earliest(ch: LiveChannel?): Long {
-        val days = ch?.catchup?.days ?: 0
-        return if (days > 0) floorSlot(now) - days * 24L * 3_600_000L else floorSlot(now)
-    }
     fun showTime(t: Long) {
         focusTime = t
         if (t < windowStart) windowStart = floorSlot(t)
-        if (t >= windowStart + SPAN_MS) windowStart = floorSlot(t) - SLOT_MS * 2
+        if (t >= windowStart + SPAN_MS) windowStart = floorSlot(t) - SLOT_MS
     }
     fun backToNow(): Boolean {
         val atNow = windowStart == floorSlot(now) && focus.start <= now && focus.stop > now
@@ -194,216 +227,429 @@ internal fun NxsGuide(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        // ------------------------------------------------------------------ what you're on
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(210.dp)
-                .padding(start = 56.dp, end = 56.dp, top = 8.dp, bottom = 10.dp)
-        ) {
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                val p = focus.program
-                if (channel != null) {
-                    val live = focus.start <= now && focus.stop > now
-                    val (kicker, kColor) = when {
-                        live -> "● ON NOW" to Color(0xFFFF453A)
-                        focus.start > now -> "LATER" to Color(0xFFF5C451)
-                        else -> "EARLIER" to Color(0xFF9B9FA5)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LiveText(kicker, color = kColor, size = 15.sp, weight = FontWeight.ExtraBold)
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            // -------------------------------------------------------------- the show you're on
+            Row(
+                modifier = Modifier.fillMaxWidth().height(150.dp).padding(start = SIDE, end = SIDE, top = 4.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(Modifier.weight(1f).padding(end = 28.dp)) {
+                    if (channel != null) {
+                        val p = focus.program
+                        val live = focus.start <= now && focus.stop > now
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ChannelLogo(channel.logo, size = 24.dp, backup = channel.logoBackup)
+                            Spacer(Modifier.width(10.dp))
+                            LiveText(
+                                (if (showNumbers) "${channel.number} · " else "") + channelName(channel),
+                                size = 15.sp, weight = FontWeight.Bold, color = Color(0xFF9B9FA5),
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            when {
+                                live -> LiveText("● LIVE", size = 15.sp, weight = FontWeight.ExtraBold, color = Color(0xFFFF453A))
+                                focus.start > now -> LiveText("LATER", size = 15.sp, weight = FontWeight.ExtraBold, color = Color(0xFFF5C451))
+                                else -> LiveText("EARLIER", size = 15.sp, weight = FontWeight.ExtraBold, color = Color(0xFF9B9FA5))
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            val times = buildString {
+                                append(formatRange(focus.start, focus.stop, use24h))
+                                when {
+                                    p == null -> append(" · No guide info")
+                                    live -> append(" · ${minutesText(focus.stop - now)} left")
+                                    focus.start > now -> append(" · in ${minutesText(focus.start - now)}")
+                                    CatchupUrlBuilder.isAvailable(channel, p, now) -> append(" · OK plays it from the start")
+                                }
+                            }
+                            LiveText(times, size = 15.sp, weight = FontWeight.SemiBold, color = Color(0xFF9B9FA5))
+                        }
+                        Spacer(Modifier.height(8.dp))
                         LiveText(
-                            "  ·  CHANNEL ${channel.number}  ·  ${channelName(channel).uppercase()}",
-                            color = Color(0xFFF5C451), size = 15.sp, weight = FontWeight.Bold
+                            p?.title?.ifBlank { null } ?: channelName(channel),
+                            size = 30.sp, weight = FontWeight.ExtraBold, color = Color.White
                         )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    LiveText(
-                        p?.titleForNxs() ?: channelName(channel),
-                        size = 36.sp, weight = FontWeight.ExtraBold, color = Color.White
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    val timeLine = buildString {
-                        append(formatRange(focus.start, focus.stop, use24h))
-                        when {
-                            p == null -> append("  ·  No guide information")
-                            live -> append("  ·  ${minutesText(focus.stop - now)} left")
-                            focus.start > now -> append("  ·  starts in ${minutesText(focus.start - now)}")
-                            CatchupUrlBuilder.isAvailable(channel, p, now) -> append("  ·  OK plays it from the start")
+                        Spacer(Modifier.height(6.dp))
+                        LiveText(
+                            p?.description?.ifBlank { null } ?: if (p == null) "Your provider's guide has nothing listed for this time" else " ",
+                            size = 16.sp, color = Color(0xFFAEAEB2)
+                        )
+                        if (live && p != null) {
+                            Spacer(Modifier.height(10.dp))
+                            ProgressBar(((now - p.startMs).toFloat() / (p.stopMs - p.startMs).coerceAtLeast(1)).coerceIn(0f, 1f), Modifier.width(380.dp))
                         }
                     }
-                    LiveText(timeLine, size = 19.sp, color = Color(0xFFE6E7EA), weight = FontWeight.SemiBold)
-                    if (live && p != null) {
-                        Spacer(Modifier.height(10.dp))
-                        ProgressBar(((now - p.startMs).toFloat() / (p.stopMs - p.startMs).coerceAtLeast(1)).coerceIn(0f, 1f), Modifier.width(420.dp))
-                    }
-                    p?.description?.takeIf { it.isNotBlank() }?.let {
-                        Spacer(Modifier.height(10.dp))
-                        LiveText(it, size = 16.sp, color = Color(0xFFC9CCD2), maxLines = 2, lineHeight = 22.sp)
-                    }
                 }
-            }
-            Spacer(Modifier.width(24.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Row {
-                    GuideMultiviewButton(onOpen = onMultiview, onDown = { runCatching { categoryFocus.requestFocus() } })
-                    Spacer(Modifier.width(6.dp))
-                    GuideRecordingsButton(onOpen = onRecordings, onDown = { runCatching { categoryFocus.requestFocus() } })
-                    Spacer(Modifier.width(6.dp))
-                    GuideGearButton(Modifier.focusRequester(gearFocus), onOpen = onGear, onDown = { runCatching { categoryFocus.requestFocus() } })
-                }
-                Spacer(Modifier.height(8.dp))
-                // The picture you're watching keeps playing here (the video is drawn over this spot).
+                // The channel you're watching keeps playing here (the Live TV screen draws the
+                // video over this spot).
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .aspectRatio(16f / 9f)
+                        .size(width = 256.dp, height = 144.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color(0xFF111215))
                 ) {
                     Box(Modifier.fillMaxSize().onGloballyPositioned { onPreviewBounds(it.boundsInRoot()) })
                     DisposableEffect(Unit) { onDispose { onPreviewBounds(null) } }
                     val overlay = when {
-                        playingKey == null -> "Press OK on a channel to watch"
+                        playingKey == null -> "OK on a channel to watch"
                         playbackError != null -> "Reconnecting…"
                         buffering -> "Loading…"
                         else -> null
                     }
                     overlay?.let { LiveText(it, modifier = Modifier.align(Alignment.Center), color = Color(0xFFC9CCD2), size = 14.sp) }
-                    if (playingKey != null && playingName != null) {
+                    if (playingKey != null && playingLabel != null) {
                         LiveText(
-                            "Watching: $playingName",
+                            playingLabel,
                             modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
                                 .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.65f))
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
-                            size = 13.sp, weight = FontWeight.Bold, color = Color.White
+                            size = 12.sp, weight = FontWeight.Bold, color = Color.White
                         )
                     }
                 }
             }
+
+            // -------------------------------------------------------------- group line + tools
+            Row(
+                modifier = Modifier.fillMaxWidth().height(46.dp).padding(start = SIDE, end = SIDE),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NxsChipButton("◀  Groups", onClick = { onGroupsOpen(true) }, downTo = gridFocus)
+                Spacer(Modifier.width(14.dp))
+                LiveText(groupName, size = 20.sp, weight = FontWeight.ExtraBold, color = Color.White)
+                Spacer(Modifier.width(10.dp))
+                LiveText(
+                    "· ${"%,d".format(channels.size)} ${if (channels.size == 1) "channel" else "channels"}" + (countryLabel?.let { " · $it" } ?: ""),
+                    size = 15.sp, color = Color(0xFF8E8E93)
+                )
+                Spacer(Modifier.weight(1f))
+                NxsChipButton("🔍  Search", onClick = onSearch, downTo = gridFocus)
+                Spacer(Modifier.width(8.dp))
+                GuideMultiviewButton(onOpen = onMultiview, onDown = { runCatching { gridFocus.requestFocus() } })
+                Spacer(Modifier.width(6.dp))
+                GuideRecordingsButton(onOpen = onRecordings, onDown = { runCatching { gridFocus.requestFocus() } })
+                Spacer(Modifier.width(6.dp))
+                GuideGearButton(Modifier.focusRequester(gearFocus), onOpen = onGear, onDown = { runCatching { gridFocus.requestFocus() } })
+            }
+
+            // -------------------------------------------------------------- the hour across
+            Row(
+                modifier = Modifier.fillMaxWidth().height(30.dp).padding(start = SIDE, end = SIDE),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LiveText(dayLabel(windowStart, now), modifier = Modifier.width(CHANNEL_W), size = 15.sp, weight = FontWeight.Bold, color = Color(0xFF8E8E93))
+                BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                    val w = maxWidth
+                    for (i in 0 until (SPAN_MS / SLOT_MS).toInt()) {
+                        LiveText(
+                            formatClock(windowStart + i * SLOT_MS, use24h),
+                            modifier = Modifier.offset(x = w * (i * SLOT_MS.toFloat() / SPAN_MS) + 12.dp).align(Alignment.CenterStart),
+                            size = 15.sp, weight = FontWeight.SemiBold, color = Color(0xFF8E8E93)
+                        )
+                    }
+                    if (now in windowStart until windowStart + SPAN_MS) {
+                        val x = w * ((now - windowStart).toFloat() / SPAN_MS)
+                        Box(
+                            Modifier.offset(x = x - 22.dp).align(Alignment.CenterStart)
+                                .clip(RoundedCornerShape(6.dp)).background(Color(0xFFFF3B30))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) { LiveText(formatClock(now, use24h), size = 12.sp, weight = FontWeight.ExtraBold, color = Color.White) }
+                    }
+                }
+            }
+
+            // -------------------------------------------------------------- the grid
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(start = SIDE, end = SIDE, top = 4.dp)
+                    .focusRequester(gridFocus)
+                    .onFocusChanged { gridFocused = it.isFocused }
+                    .onPreviewKeyEvent { e ->
+                        val native = e.nativeKeyEvent
+                        val isOk = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                        if (isOk) {
+                            when (e.type) {
+                                KeyEventType.KeyDown -> {
+                                    if (native.repeatCount == 0) {
+                                        okDownAt = native.eventTime
+                                        okHandled = false
+                                    } else if (!okHandled && native.eventTime - okDownAt >= 550) {
+                                        // Held: the channel's options, straight away (not on release).
+                                        okHandled = true
+                                        channel?.let { onMenu(it, focus.program) }
+                                    }
+                                }
+                                KeyEventType.KeyUp -> {
+                                    if (!okHandled && okDownAt != 0L) activate()
+                                    okDownAt = 0L
+                                    okHandled = false
+                                }
+                                else -> Unit
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        val code = native.keyCode
+                        val held = native.repeatCount > 0
+                        when {
+                            e.key == Key.DirectionUp -> {
+                                if (safeRow > 0) onRow(safeRow - 1)
+                                else if (!held) runCatching { gearFocus.requestFocus() }
+                                true
+                            }
+                            e.key == Key.DirectionDown -> { if (safeRow < channels.lastIndex) onRow(safeRow + 1); true }
+                            e.key == Key.ChannelUp || e.key == Key.PageUp -> { onRow((safeRow - 6).coerceAtLeast(0)); true }
+                            e.key == Key.ChannelDown || e.key == Key.PageDown -> { onRow((safeRow + 6).coerceAtMost(channels.lastIndex.coerceAtLeast(0))); true }
+                            e.key == Key.DirectionRight -> {
+                                val next = focus.stop
+                                if (next < floorSlot(now) + 24 * 3_600_000L) showTime(next)
+                                true
+                            }
+                            e.key == Key.DirectionLeft -> {
+                                val ch = channel
+                                val keepsDays = ch?.catchup?.days ?: 0
+                                val earliest = if (keepsDays > 0) floorSlot(now) - keepsDays * 24L * 3_600_000L else now
+                                val prev = focus.start - 1
+                                when {
+                                    // Later shows: back towards now.
+                                    focus.start > now -> showTime(maxOf(blockAt(programs, prev).start, now))
+                                    // Channels that keep earlier shows (catch-up): on into them.
+                                    keepsDays > 0 && prev >= earliest -> showTime(maxOf(blockAt(programs, prev).start, earliest))
+                                    // Otherwise (and at the earliest): the Groups panel.
+                                    !held -> onGroupsOpen(true)
+                                }
+                                true
+                            }
+                            e.key == Key.Back -> backToNow()
+                            e.key == Key.Menu || e.key == Key.Info -> { channel?.let { onMenu(it, focus.program) }; true }
+                            e.key == Key.Search -> { onSearch(); true }
+                            code in android.view.KeyEvent.KEYCODE_0..android.view.KeyEvent.KEYCODE_9 -> {
+                                onDigit(code - android.view.KeyEvent.KEYCODE_0); true
+                            }
+                            code == android.view.KeyEvent.KEYCODE_LAST_CHANNEL -> { onLastChannel(); true }
+                            else -> false
+                        }
+                    }
+                    .focusable()
+            ) {
+                if (channels.isEmpty()) {
+                    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                        LiveText(emptyTitle ?: "No channels here", size = 24.sp, weight = FontWeight.Bold)
+                        emptyBody?.let { Spacer(Modifier.height(8.dp)); LiveText(it, size = 16.sp, color = Color(0xFFC9CCD2), maxLines = 3) }
+                    }
+                } else {
+                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), userScrollEnabled = false) {
+                        itemsIndexed(channels, key = { _, c -> c.key }) { index, ch ->
+                            GridRow(
+                                channel = ch,
+                                name = channelName(ch),
+                                programs = programsFor(ch),
+                                windowStart = windowStart,
+                                now = now,
+                                showNumber = showNumbers,
+                                favorite = ch.key in favorites,
+                                playing = ch.key == playingKey,
+                                focusedSeg = if (index == safeRow && gridFocused) focus else null,
+                                rowSelected = index == safeRow
+                            )
+                        }
+                    }
+                }
+            }
+            NxsGuideHintBar()
         }
 
-        // ------------------------------------------------------------------ categories
-        NxsGuideCategoryBar(
-            groups = groups,
-            selectedId = selectedGroupId,
-            focusRequester = categoryFocus,
-            upRequester = gearFocus,
-            onPick = onPickGroup,
-            onSearch = onSearch,
-            onMore = onMoreGroups,
-            onDown = { runCatching { gridFocus.requestFocus() } },
-            modifier = Modifier.padding(start = 56.dp, end = 56.dp)
-        )
-
-        // ------------------------------------------------------------------ times
-        Row(
-            modifier = Modifier.fillMaxWidth().height(34.dp).padding(start = 56.dp, end = 56.dp),
-            verticalAlignment = Alignment.CenterVertically
+        // ------------------------------------------------------------------ Groups panel
+        if (groupsOpen) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
+        AnimatedVisibility(
+            visible = groupsOpen,
+            enter = slideInHorizontally(tween(180)) { -it / 3 } + fadeIn(tween(140)),
+            exit = slideOutHorizontally(tween(140)) { -it / 3 } + fadeOut(tween(120))
         ) {
-            LiveText(dayLabel(windowStart, now), modifier = Modifier.width(CHANNEL_W), size = 16.sp, weight = FontWeight.Bold, color = Color.White)
-            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-                val w = maxWidth
-                for (i in 0 until 3) {
-                    val t = windowStart + i * SLOT_MS
-                    LiveText(
-                        formatClock(t, use24h),
-                        modifier = Modifier.offset(x = w * (i / 3f) + 10.dp).align(Alignment.CenterStart),
-                        size = 16.sp, weight = FontWeight.Bold, color = Color(0xFF9B9FA5)
+            NxsGroupsPanel(
+                groups = groups,
+                selectedId = selectedGroupId,
+                countryLabel = countryLabel,
+                onSearch = { onGroupsOpen(false); onSearch() },
+                onCountry = onCountry,
+                onPick = { g ->
+                    onGroupsOpen(false)
+                    onPickGroup(g)
+                    showTime(now)
+                    scope.launch { delay(60); runCatching { gridFocus.requestFocus() } }
+                },
+                onMenu = onGroupMenu,
+                onClose = {
+                    onGroupsOpen(false)
+                    scope.launch { delay(30); runCatching { gridFocus.requestFocus() } }
+                }
+            )
+        }
+    }
+}
+
+/** NxS: a small pill button (Groups, Search) in the guide's tool line. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NxsChipButton(label: String, onClick: () -> Unit, downTo: FocusRequester) {
+    var focused by remember { mutableStateOf(false) }
+    val bg by animateColorAsState(if (focused) Color.White else Color(0xFF2C2C2E), tween(110), label = "chip")
+    Box(
+        modifier = Modifier
+            .focusProperties { down = downTo }
+            .onFocusChanged { focused = it.isFocused }
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+    ) {
+        LiveText(label, size = 14.sp, weight = FontWeight.Bold, color = if (focused) Color(0xFF0B0C0E) else Color.White)
+    }
+}
+
+private fun groupLabel(g: ChannelGroup): String = when (g.id) {
+    ChannelGroup.FAVORITES -> "Favorites"
+    ChannelGroup.RECENT -> "Recently watched"
+    ChannelGroup.ALL -> "All channels"
+    ChannelGroup.SEARCH -> "Search results"
+    else -> g.title
+}
+
+/**
+ * NxS: the Groups panel, over the left of the guide. Search and Country at the top, then
+ * Recently watched, Favorites and All channels, then the groups (each with its channel count).
+ * ▲▼ groups · OK open · ▶ or Back close · hold OK: hide, lock, rename.
+ */
+@Composable
+private fun NxsGroupsPanel(
+    groups: List<ChannelGroup>,
+    selectedId: String?,
+    countryLabel: String?,
+    onSearch: () -> Unit,
+    onCountry: () -> Unit,
+    onPick: (ChannelGroup) -> Unit,
+    onMenu: (ChannelGroup) -> Unit,
+    onClose: () -> Unit
+) {
+    val specials = remember(groups) {
+        listOfNotNull(
+            groups.firstOrNull { it.id == ChannelGroup.RECENT },
+            groups.firstOrNull { it.id == ChannelGroup.FAVORITES },
+            groups.firstOrNull { it.id == ChannelGroup.ALL }
+        )
+    }
+    val normal = remember(groups) { groups.filter { !it.special } }
+    val all = specials + normal
+    val startIndex = all.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+    val selectedFocus = remember { FocusRequester() }
+    // The list starts with the open group in view (3 rows sit above the groups).
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (startIndex + 3 - 4).coerceAtLeast(0))
+    LaunchedEffect(Unit) {
+        repeat(8) {
+            delay(30)
+            if (runCatching { selectedFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+        }
+    }
+    Box(
+        modifier = Modifier
+            .padding(start = 32.dp, top = 8.dp, bottom = 52.dp)
+            .width(340.dp)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF121214))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown && (e.key == Key.Back || e.key == Key.DirectionRight)) { onClose(); true }
+                else if (e.type == KeyEventType.KeyUp && (e.key == Key.Back || e.key == Key.DirectionRight)) true
+                else false
+            }
+            .focusProperties { onExit = { cancelFocusChange() } }
+            .focusGroup()
+            .padding(horizontal = 14.dp, vertical = 16.dp)
+    ) {
+        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            item(key = "search") { PanelRow("🔍", "Search channels", null, selected = false, onClick = onSearch) }
+            if (countryLabel != null) item(key = "country") { PanelRow("🌎", "Country", "$countryLabel ▾", selected = false, onClick = onCountry) }
+            item(key = "gap1") { Spacer(Modifier.height(6.dp)) }
+            itemsIndexed(all, key = { _, g -> g.id }) { i, g ->
+                Column {
+                    if (i == specials.size && specials.isNotEmpty()) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+                    }
+                    val icon = when (g.id) {
+                        ChannelGroup.RECENT -> "⟲"
+                        ChannelGroup.FAVORITES -> "★"
+                        ChannelGroup.ALL -> "▦"
+                        else -> null
+                    }
+                    PanelRow(
+                        icon = icon,
+                        title = groupLabel(g) + if (g.locked) "  🔒" else "",
+                        trailing = if (g.count > 0) "%,d".format(g.count) else null,
+                        selected = g.id == selectedId,
+                        modifier = if (i == startIndex) Modifier.focusRequester(selectedFocus) else Modifier,
+                        onClick = { onPick(g) },
+                        onLongClick = { onMenu(g) }
                     )
                 }
-                if (now in windowStart until windowStart + SPAN_MS) {
-                    val x = w * ((now - windowStart).toFloat() / SPAN_MS)
-                    Box(
-                        Modifier.offset(x = x - 26.dp).align(Alignment.CenterStart)
-                            .clip(RoundedCornerShape(5.dp)).background(Color(0xFFFF453A))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) { LiveText(formatClock(now, use24h), size = 12.sp, weight = FontWeight.ExtraBold, color = Color.White) }
-                }
             }
         }
+    }
+}
 
-        // ------------------------------------------------------------------ the grid
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(start = 56.dp, end = 56.dp)
-                .focusRequester(gridFocus)
-                .onFocusChanged { gridFocused = it.isFocused }
-                .onPreviewKeyEvent { e ->
-                    val native = e.nativeKeyEvent
-                    val isOk = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
-                    if (isOk) {
-                        if (e.type == KeyEventType.KeyDown) {
-                            if (native.repeatCount == 0) okDownAt = native.eventTime
-                        } else if (e.type == KeyEventType.KeyUp && okDownAt != 0L) {
-                            val held = native.eventTime - okDownAt >= 550
-                            okDownAt = 0L
-                            val ch = channel
-                            if (ch != null) { if (held) onMenu(ch, focus.program) else activate() }
-                        }
-                        return@onPreviewKeyEvent true
-                    }
-                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    val code = native.keyCode
-                    when {
-                        e.key == Key.DirectionUp -> {
-                            if (safeRow == 0) runCatching { categoryFocus.requestFocus() } else onRow(safeRow - 1)
-                            true
-                        }
-                        e.key == Key.DirectionDown -> { if (safeRow < channels.lastIndex) onRow(safeRow + 1); true }
-                        e.key == Key.ChannelUp || e.key == Key.PageUp -> { onRow((safeRow - 7).coerceAtLeast(0)); true }
-                        e.key == Key.ChannelDown || e.key == Key.PageDown -> { onRow((safeRow + 7).coerceAtMost(channels.lastIndex.coerceAtLeast(0))); true }
-                        e.key == Key.DirectionRight -> {
-                            val limit = floorSlot(now) + 24 * 3_600_000L
-                            val next = focus.stop
-                            if (next < limit) showTime(next)
-                            true
-                        }
-                        e.key == Key.DirectionLeft -> {
-                            val prev = focus.start - 1
-                            if (prev >= earliest(channel)) showTime(blockAt(programs, prev).start.coerceAtLeast(earliest(channel)))
-                            true
-                        }
-                        e.key == Key.Back -> backToNow()
-                        e.key == Key.Menu || e.key == Key.Info -> { channel?.let { onMenu(it, focus.program) }; true }
-                        e.key == Key.Search -> { onSearch(); true }
-                        code in android.view.KeyEvent.KEYCODE_0..android.view.KeyEvent.KEYCODE_9 -> {
-                            onDigit(code - android.view.KeyEvent.KEYCODE_0); true
-                        }
-                        code == android.view.KeyEvent.KEYCODE_LAST_CHANNEL -> { onLastChannel(); true }
-                        else -> false
-                    }
-                }
-                .focusable()
-        ) {
-            if (channels.isEmpty()) {
-                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    LiveText(emptyTitle ?: "No channels here", size = 24.sp, weight = FontWeight.Bold)
-                    emptyBody?.let { Spacer(Modifier.height(8.dp)); LiveText(it, size = 16.sp, color = Color(0xFFC9CCD2), maxLines = 3) }
-                }
-            } else {
-                LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), userScrollEnabled = false) {
-                    itemsIndexed(channels, key = { _, c -> c.key }) { index, ch ->
-                        GridRow(
-                            channel = ch,
-                            name = channelName(ch),
-                            programs = programsFor(ch),
-                            windowStart = windowStart,
-                            now = now,
-                            showNumber = showNumbers,
-                            favorite = ch.key in favorites,
-                            playing = ch.key == playingKey,
-                            focusedSeg = if (index == safeRow && gridFocused) focus else null,
-                            rowSelected = index == safeRow
-                        )
-                    }
-                }
-            }
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PanelRow(
+    icon: String?,
+    title: String,
+    trailing: String?,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bg by animateColorAsState(
+        when {
+            focused -> Color(0xFFF5F5F7)
+            selected -> Color(0xFF2C2C2E)
+            else -> Color.Transparent
+        }, tween(110), label = "panelRow"
+    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            LiveText(icon, size = 15.sp, color = if (icon == "★") Color(0xFFFFD60A) else if (focused) Color(0xFF3A3A3C) else Color(0xFF8E8E93), modifier = Modifier.width(26.dp))
         }
-        NxsGuideHintBar()
+        LiveText(
+            title,
+            modifier = Modifier.weight(1f),
+            size = 16.sp,
+            weight = if (focused) FontWeight.ExtraBold else FontWeight.SemiBold,
+            color = if (focused) Color(0xFF0B0C0E) else Color(0xFFE5E5EA),
+            marquee = focused
+        )
+        if (trailing != null) LiveText(trailing, size = 13.sp, color = if (focused) Color(0xFF3A3A3C) else Color(0xFF636366))
     }
 }
 
@@ -420,72 +666,70 @@ private fun GridRow(
     focusedSeg: Seg?,
     rowSelected: Boolean
 ) {
-    Row(Modifier.fillMaxWidth().height(ROW_H).padding(vertical = 3.dp)) {
+    val sorted = remember(programs) { programs.sortedBy { it.startMs } }
+    Row(Modifier.fillMaxWidth().height(ROW_H).padding(vertical = 2.5.dp)) {
         // Channel: number, logo, name.
         Row(
             modifier = Modifier
                 .width(CHANNEL_W - 8.dp)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (rowSelected) Color(0xFF2A2B30) else Color(0xFF1B1C20))
-                .then(if (playing) Modifier.border(2.dp, Color(0xFFFF453A), RoundedCornerShape(8.dp)) else Modifier)
-                .padding(horizontal = 12.dp),
+                .clip(RoundedCornerShape(9.dp))
+                .background(if (rowSelected) Color(0xFF2C2C2E) else Color(0xFF1C1C1E))
+                .then(if (playing) Modifier.border(2.dp, Color(0xFFFF3B30), RoundedCornerShape(9.dp)) else Modifier)
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (showNumber) {
-                LiveText(channel.number.toString(), modifier = Modifier.width(52.dp), size = 18.sp, weight = FontWeight.ExtraBold, color = Color(0xFFC9CCD2))
+                LiveText(channel.number.toString(), modifier = Modifier.width(54.dp), size = 16.sp, weight = FontWeight.Bold, color = Color(0xFF8E8E93))
             }
-            Box(Modifier.size(width = 48.dp, height = 32.dp), contentAlignment = Alignment.Center) {
-                ChannelLogo(channel.logo, size = 32.dp, backup = channel.logoBackup)
+            Box(Modifier.size(width = 46.dp, height = 30.dp), contentAlignment = Alignment.Center) {
+                ChannelLogo(channel.logo, size = 30.dp, backup = channel.logoBackup)
             }
-            Spacer(Modifier.width(10.dp))
-            LiveText(name, modifier = Modifier.weight(1f), size = 17.sp, weight = FontWeight.Bold, color = Color.White)
-            if (favorite) LiveText("★", size = 15.sp, color = Color(0xFFF5C451))
+            Spacer(Modifier.width(12.dp))
+            LiveText(name, modifier = Modifier.weight(1f), size = 16.sp, weight = FontWeight.SemiBold, color = Color.White, marquee = rowSelected)
+            if (favorite) LiveText("★", size = 14.sp, color = Color(0xFFFFD60A))
         }
         Spacer(Modifier.width(8.dp))
-        // Shows across the hour and a half on screen.
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
             val w = maxWidth
             val to = windowStart + SPAN_MS
             fun xOf(t: Long): Dp = w * ((t.coerceIn(windowStart, to) - windowStart).toFloat() / SPAN_MS)
-            val segs = segments(programs, windowStart, to)
-            segs.forEach { s ->
+            segments(sorted, windowStart, to).forEach { s ->
                 val x = xOf(s.start)
                 val width = xOf(s.stop) - x
                 if (width < 2.dp) return@forEach
-                val focused = focusedSeg != null && focusedSeg.start < s.stop && focusedSeg.stop > s.start &&
-                    (focusedSeg.program == s.program)
+                val focused = focusedSeg != null && focusedSeg.start < s.stop && focusedSeg.stop > s.start && focusedSeg.program == s.program
                 val live = s.start <= now && s.stop > now
                 val past = s.stop <= now
                 val bg = when {
-                    focused -> Color.White
-                    s.program == null -> Color(0xFF17181B)
-                    live -> Color(0xFF2C2D32)
-                    else -> Color(0xFF222327)
+                    focused -> Color(0xFFF5F5F7)
+                    s.program == null -> Color(0xFF161618)
+                    live -> Color(0xFF2C2C2E)
+                    else -> Color(0xFF1C1C1E)
                 }
                 val text = when {
-                    focused -> Color(0xFF0B0C0E)
-                    s.program == null -> Color(0xFF8A8E95)
-                    past -> Color(0xFF9B9FA5)
-                    else -> Color.White
+                    focused -> Color.Black
+                    s.program == null || past -> Color(0xFF8E8E93)
+                    live -> Color.White
+                    else -> Color(0xFFAEAEB2)
                 }
                 Box(
                     modifier = Modifier
                         .offset(x = x)
                         .width(width)
                         .fillMaxHeight()
-                        .padding(horizontal = 2.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .padding(end = 5.dp)
+                        .clip(RoundedCornerShape(9.dp))
                         .background(bg)
                         .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
-                    if (width > 36.dp) {
-                        val title = s.program?.titleForNxs() ?: if (programs.isEmpty()) name else "No information"
+                    if (width > 40.dp) {
+                        val title = s.program?.title?.ifBlank { null } ?: if (programs.isEmpty()) name else "No information"
                         LiveText(
                             (if (s.program != null && s.program.startMs < windowStart) "‹ " else "") + title,
-                            size = 18.sp,
-                            weight = if (focused || live) FontWeight.Bold else FontWeight.SemiBold,
+                            size = 16.sp,
+                            weight = if (focused || live) FontWeight.Bold else FontWeight.Medium,
                             color = text,
                             marquee = focused
                         )
@@ -493,21 +737,21 @@ private fun GridRow(
                     if (live && s.program != null) {
                         val f = ((now - s.program.startMs).toFloat() / (s.program.stopMs - s.program.startMs).coerceAtLeast(1)).coerceIn(0f, 1f)
                         Box(
-                            Modifier.align(Alignment.BottomStart).padding(bottom = 6.dp).fillMaxWidth(f).height(3.dp)
+                            Modifier.align(Alignment.BottomStart).padding(bottom = 7.dp).fillMaxWidth().height(3.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(if (focused) Color(0xFF0B0C0E) else Color.White.copy(alpha = 0.8f))
-                        )
+                                .background(if (focused) Color.Black.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.15f))
+                        ) {
+                            Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(if (focused) Color.Black else Color.White))
+                        }
                     }
                 }
             }
             if (now in windowStart until to) {
-                Box(Modifier.offset(x = xOf(now) - 1.dp).width(2.dp).fillMaxHeight().background(Color(0xFFFF453A)))
+                Box(Modifier.offset(x = xOf(now) - 1.dp).width(2.dp).fillMaxHeight().background(Color(0xFFFF3B30)))
             }
         }
     }
 }
-
-private fun EpgProgram.titleForNxs(): String = title.ifBlank { "No title" }
 
 private fun minutesText(ms: Long): String {
     val m = (ms / 60_000L).coerceAtLeast(1)

@@ -1386,9 +1386,11 @@ private fun LiveTvGuideScreenBody(
                     onRow = { row = it },
                     groups = ui.groups,
                     selectedGroupId = ui.selectedGroupId,
+                    countryLabel = if (ui.countries.isNotEmpty()) GroupCountry.label(ui.country) else null,
                     favorites = user.favorites.toSet(),
                     playingKey = ui.rowKey(playback.channelKey),
-                    playingName = playback.channelKey?.let { k -> ui.channels.firstOrNull { it.key == ui.rowKey(k) } ?: viewModel.channelByKey(k) }?.let { guideChannelName(it) },
+                    playingLabel = playback.channelKey?.let { k -> ui.channels.firstOrNull { it.key == ui.rowKey(k) } ?: viewModel.channelByKey(k) }
+                        ?.let { (if (settings.showChannelNumbers) "${it.number} · " else "") + guideChannelName(it) },
                     buffering = playback.isBuffering,
                     playbackError = playback.error,
                     use24h = settings.use24HourClock,
@@ -1405,7 +1407,6 @@ private fun LiveTvGuideScreenBody(
                         else -> "Press Up to pick another category."
                     },
                     gridFocus = gridFocus,
-                    categoryFocus = categoryFocus,
                     gearFocus = guideGearFocus,
                     onPreviewBounds = { previewBounds = it },
                     onWatch = { ch -> playChannel(ch) },
@@ -1413,20 +1414,20 @@ private fun LiveTvGuideScreenBody(
                     onEarlier = { ch, p -> if (viewModel.playCatchup(ch, p)) goFullscreen() },
                     onMenu = { ch, p -> menuOnInfo = false; menuTarget = MenuTarget(ch, p?.let { GuideBlock(it.startMs, it.stopMs, it) }) },
                     onDigit = { d -> if (numberBuffer.length < 5) numberBuffer += d.toString() },
-                    onPickGroup = { g, fromOk ->
+                    onPickGroup = { g ->
                         if (g.locked) {
                             pinGroup = g
                             pinWrong = false
-                        } else {
-                            if (g.id != ui.selectedGroupId) {
-                                viewModel.selectGroup(g.id)
-                                row = 0
-                            }
-                            if (fromOk) scope.launch { delay(60); runCatching { gridFocus.requestFocus() } }
+                        } else if (g.id != ui.selectedGroupId) {
+                            viewModel.selectGroup(g.id)
+                            row = 0
                         }
                     },
+                    onGroupMenu = { g -> if (!g.special || g.id == ChannelGroup.RECENT) groupMenu = g },
                     onSearch = { searchOpen = true },
-                    onMoreGroups = { nxsGroupsOpen = true },
+                    onCountry = { nxsGroupsOpen = false; countryPickerOpen = true },
+                    groupsOpen = nxsGroupsOpen,
+                    onGroupsOpen = { nxsGroupsOpen = it },
                     onGear = { guideGearOpen = true },
                     onRecordings = onOpenRecordings,
                     onMultiview = onOpenMultiview,
@@ -2995,32 +2996,18 @@ private fun LiveTvGuideScreenBody(
                 onDismiss = { showsQuery = null }
             )
         }
-        if (nxsGroupsOpen) {
-            NxsGroupsDialog(
-                groups = ui.groups,
-                selectedId = ui.selectedGroupId,
-                countryLabel = if (ui.countries.isNotEmpty()) GroupCountry.label(ui.country) else null,
-                onCountry = { nxsGroupsOpen = false; countryPickerOpen = true },
-                onDismiss = { nxsGroupsOpen = false },
-                onPick = { g ->
-                    nxsGroupsOpen = false
-                    if (g.locked) { pinGroup = g; pinWrong = false } else {
-                        if (g.id != ui.selectedGroupId) { viewModel.selectGroup(g.id); row = 0 }
-                        scope.launch { delay(80); runCatching { gridFocus.requestFocus() } }
-                    }
-                }
-            )
-        }
         if (countryPickerOpen) {
             CountryPickerDialog(
                 countries = ui.countries,
                 current = ui.country,
-                onDismiss = { countryPickerOpen = false },
+                onDismiss = { countryPickerOpen = false; if (nxsGuideOn) nxsGroupsOpen = true },
                 onPick = { c ->
                     countryPickerOpen = false
                     viewModel.setCountry(c)
+                    // NxS guide: back to the Groups panel, now showing that country's groups.
+                    if (nxsGuideOn) nxsGroupsOpen = true
                     // Back on the groups list, at the top of that country's groups.
-                    scope.launch {
+                    if (!nxsGuideOn) scope.launch {
                         delay(120)
                         runCatching { groupsListState.scrollToItem(0) }
                         runCatching { groupsFocus.requestFocus() }
