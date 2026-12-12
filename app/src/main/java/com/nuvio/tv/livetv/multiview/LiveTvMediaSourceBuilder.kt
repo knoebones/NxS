@@ -279,12 +279,16 @@ internal class LiveTvMediaSourceBuilder(
             // How far behind "live" to play. Playing very close to live (it was 8 seconds) left
             // almost no room for a slow segment, so some providers kept buffering; now it
             // follows the stream's own recommendation, with more room for bigger buffers.
-            val offset = when (bufferSize) {
+            val offset = when {
+                // NxS "Steady": that many seconds behind live (a little more for segment streams).
+                bufferSize.startsWith("delay") -> bufferSize.removePrefix("delay").toLongOrNull()?.let { maxOf(it * 1_000L, 6_000L) }
+                else -> when (bufferSize) {
                 "none" -> 3_000L
                 "small" -> 10_000L
                 "large" -> 30_000L
                 "xlarge" -> 45_000L
                 else -> null
+                }
             }
             builder.setLiveConfiguration(
                 MediaItem.LiveConfiguration.Builder()

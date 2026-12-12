@@ -1398,9 +1398,15 @@ internal fun LiveTvSettingsContent(
                             SettingsPickerOption("small", context.getString(R.string.iptv_settings_small)),
                             SettingsPickerOption("normal", context.getString(R.string.iptv_settings_normal)),
                             SettingsPickerOption("large", context.getString(R.string.iptv_settings_large)),
-                            SettingsPickerOption("xlarge", context.getString(R.string.iptv_settings_extra_large_2))
+                            SettingsPickerOption("xlarge", context.getString(R.string.iptv_settings_extra_large_2)),
+                            // NxS: play a set time behind live, so a slow server never stops the picture.
+                            SettingsPickerOption("delay5", "Steady: 5 seconds behind live"),
+                            SettingsPickerOption("delay10", "Steady: 10 seconds behind live"),
+                            SettingsPickerOption("delay15", "Steady: 15 seconds behind live"),
+                            SettingsPickerOption("delay20", "Steady: 20 seconds behind live"),
+                            SettingsPickerOption("delay30", "Steady: 30 seconds behind live")
                         ),
-                        selected = s.bufferSize.takeIf { it in setOf("none", "small", "large", "xlarge") } ?: "normal",
+                        selected = s.bufferSize.takeIf { it in setOf("none", "small", "large", "xlarge") || it.startsWith("delay") } ?: "normal",
                         onSelect = { v -> update { st -> st.copy(bufferSize = v) } }
                     )
                     SettingsToggleRow(

@@ -101,6 +101,22 @@ internal fun NxsEverydaySettingsContent(
                             onSelect = { v -> NxsPrefs.liveCountry.set(v) }
                         )
                     }
+                    if (s != null) {
+                        SettingsPickerRow(
+                            title = "Play behind live",
+                            subtitle = "Saves up a few seconds before playing, so a slow server doesn't stop the picture. Channels take that long to start",
+                            options = listOf(
+                                SettingsPickerOption("", "Off (normal buffer)"),
+                                SettingsPickerOption("delay5", "5 seconds"),
+                                SettingsPickerOption("delay10", "10 seconds"),
+                                SettingsPickerOption("delay15", "15 seconds"),
+                                SettingsPickerOption("delay20", "20 seconds"),
+                                SettingsPickerOption("delay30", "30 seconds")
+                            ),
+                            selected = s.bufferSize.takeIf { it.startsWith("delay") } ?: "",
+                            onSelect = { v -> viewModel.update { it.copy(bufferSize = v.ifEmpty { "normal" }) } }
+                        )
+                    }
                     SettingsToggleRow(
                         title = "Hide divider channels",
                         subtitle = "Leaves out empty rows like \"##### AT&T #####\"",

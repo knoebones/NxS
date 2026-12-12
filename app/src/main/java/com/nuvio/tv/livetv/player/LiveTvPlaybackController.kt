@@ -2303,7 +2303,13 @@ class LiveTvPlaybackController @Inject constructor(
             }
         // Buffer size setting: how much is downloaded ahead. Bigger rides out a shaky connection or
         // a slow provider; smaller starts channels a little faster.
-        val (minMs, maxMs, startMs, rebufferMs) = when (bufferSize) {
+        // NxS "Steady" choices ("delay10" = 10 seconds behind live): the picture only starts once
+        // that much is saved up, and after a hiccup only carries on once it's saved up again, so
+        // it plays that far behind and a slow server doesn't stop it.
+        val steadyMs = bufferSize.removePrefix("delay").toIntOrNull()?.takeIf { bufferSize.startsWith("delay") }?.times(1_000)
+        val (minMs, maxMs, startMs, rebufferMs) = if (steadyMs != null) {
+            listOf(maxOf(steadyMs + 20_000, 30_000), maxOf(steadyMs * 4, 90_000), steadyMs, steadyMs)
+        } else when (bufferSize) {
             // None: as little as the player can play with (a second or two ahead): closest to
             // live and the quickest channel changes, but any hiccup in the stream shows as a pause.
             "none" -> listOf(1_500, 4_000, 250, 500)
